@@ -2,10 +2,13 @@
 ## Title: GGG UI Manager
 ## Notes: Good Girl Gamer UI Manager. A main addon for managing and arranging the game's interface.
 ## Author: Kitten
-## Version: 0.20.0
+## Version: 0.23.0
 ## SavedVariables: GGGUIManagerDB
 
 Core.lua
+Config\Config.lua
+Config\Panels.lua
+Config\Minimap.lua
 Modules\Cluster\Cluster.lua
 Modules\Cluster\UnitFrame.lua
 Modules\Cluster\PlayerFrame.lua
@@ -33,6 +36,11 @@ Modules\FriendOrFoe\Foes.lua
 Modules\FriendOrFoe\Dislikes.lua
 Modules\FriendOrFoe\Notices.lua
 Modules\FriendOrFoe\Alerts.lua
+Modules\Track\Track.lua
+Modules\Track\Quests.lua
+Modules\Track\Bars.lua
+Modules\Track\Scanner.lua
+Modules\Track\Window.lua
 Modules\Bags\Bags.lua
 Modules\Bags\NewItems.lua
 Modules\Bags\Pinned.lua

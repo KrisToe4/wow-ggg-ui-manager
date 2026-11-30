@@ -18,6 +18,10 @@ local SCHEMA_VERSION = 1
 local defaults = {
     schemaVersion = SCHEMA_VERSION,
     modules = {}, -- ["ModuleName"] = { enabled = true, ... } filled in by each module
+    config = { -- the settings window and the minimap button (Config/)
+        panel = "general", -- the section that was open last
+        minimap = { hide = false, angle = 215 }, -- the minimap button: hidden or not, and where it sits around the minimap
+    },
 }
 
 -- Copies any missing key from `source` into `target`, including inside nested tables.
@@ -179,6 +183,7 @@ SLASH_GGGUIMANAGER2 = "/gggui"
 -- Sub-commands added by modules (MOD-05, CMD-05): /ggg <name> <rest of the line>
 local commands = {}
 local commandOrder = {}
+ns.CommandList = commandOrder -- read by the settings window's About page
 local RESERVED = { help = true, modules = true }
 
 function ns:RegisterCommand(name, handler, helpText)
