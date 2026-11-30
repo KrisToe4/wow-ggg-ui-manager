@@ -56,11 +56,11 @@ end
 ---------------------------------------------------------------------
 -- Settings from the BagBuddy addon
 ---------------------------------------------------------------------
--- BagBuddyDB is listed as a saved variable of this addon too, so the game loads it even while BagBuddy itself is
--- switched off. The first time this module starts, the settings are copied over once. BagBuddyDB itself is never
--- changed.
-local IMPORT_KEYS = { "autoSell", "hiddenBags", "pinned", "sellList", "chars", "bagPoint" }
-
+-- The game only loads BagBuddyDB while the BagBuddy addon itself is switched on (a saved variable is read only for
+-- the addon that owns it). So the settings are merged in once, in a session where BagBuddy is loaded, and the module
+-- then stays off until BagBuddy is switched off (see Bags:Init). BagBuddyDB itself is never changed. Anything this
+-- module already has is kept: the sell list, the pinned items and the hidden bags are added to, and per-character
+-- records are only filled in where missing. The auto-sell choice and the window position stay as they are here.
 local function CopyTable(value)
     if type(value) ~= "table" then return value end
     local copy = {}
@@ -70,12 +70,39 @@ end
 
 local function ImportBagBuddy(settings)
     if settings.imported then return end
-    if type(BagBuddyDB) ~= "table" then return end -- nothing saved by BagBuddy, nothing to bring over
-    for _, key in ipairs(IMPORT_KEYS) do
-        if BagBuddyDB[key] ~= nil then settings[key] = CopyTable(BagBuddyDB[key]) end
+    if type(BagBuddyDB) ~= "table" then return end -- BagBuddy is not loaded, or saved nothing
+
+    local sell, pinned, hidden, chars = 0, 0, 0, 0
+    for itemID, marked in pairs(type(BagBuddyDB.sellList) == "table" and BagBuddyDB.sellList or {}) do
+        if marked and not settings.sellList[itemID] then
+            settings.sellList[itemID] = true
+            sell = sell + 1
+        end
     end
+    local have = {}
+    for _, itemID in ipairs(settings.pinned) do have[itemID] = true end
+    for _, itemID in ipairs(type(BagBuddyDB.pinned) == "table" and BagBuddyDB.pinned or {}) do
+        if not have[itemID] then
+            settings.pinned[#settings.pinned + 1] = itemID
+            have[itemID] = true
+            pinned = pinned + 1
+        end
+    end
+    for bag, isHidden in pairs(type(BagBuddyDB.hiddenBags) == "table" and BagBuddyDB.hiddenBags or {}) do
+        if isHidden and not settings.hiddenBags[bag] then
+            settings.hiddenBags[bag] = true
+            hidden = hidden + 1
+        end
+    end
+    for key, record in pairs(type(BagBuddyDB.chars) == "table" and BagBuddyDB.chars or {}) do
+        if settings.chars[key] == nil then
+            settings.chars[key] = CopyTable(record)
+            chars = chars + 1
+        end
+    end
+
     settings.imported = true
-    print(ns.PREFIX .. "Bags: brought over your BagBuddy settings (pinned items, sell list, hidden bags).")
+    print(ns.PREFIX .. ("Bags: brought over your BagBuddy settings: %d sell list items, %d pinned items, %d hidden bags, %d characters."):format(sell, pinned, hidden, chars))
 end
 
 ---------------------------------------------------------------------
@@ -135,13 +162,15 @@ function Bags:Init(settings)
     for key, value in pairs(defaults) do
         if settings[key] == nil then settings[key] = CopyTable(value) end
     end
+    -- BagBuddy's saved data can only be read while BagBuddy is loaded, so it is merged in first, even when BagBuddy
+    -- is running. The module then stays off until BagBuddy is switched off.
+    ImportBagBuddy(settings)
     if IsBagBuddyRunning() then
         -- Both would replace the bag window and fight over it, so this one stays out of the way.
         Bags.blocked = true
-        print(ns.PREFIX .. "Bags: the BagBuddy addon is running, so the Bags module stays off. Disable BagBuddy and /reload.")
+        print(ns.PREFIX .. "Bags: the BagBuddy addon is running, so the Bags module stays off. Your data is safe here. Disable BagBuddy and /reload.")
         return true
     end
-    ImportBagBuddy(settings)
     return true
 end
 
