@@ -267,6 +267,8 @@ function FOE:HandleCommand(msg)
         FOE.Dislikes:ToggleList()
     elseif lower == "dislikes print" or lower == "foes print" then
         FOE.Dislikes:Print()
+    elseif lower == "dislike" or lower == "foe" then
+        FOE.Foes:AddTarget()
     elseif lower:match("^dislike%s+%S") or lower:match("^foe%s+%S") then
         FOE.Dislikes:OpenByText(msg:match("^%S+%s+(.+)$"))
     elseif lower == "alerts" or lower:match("^alerts%s") then
@@ -279,7 +281,8 @@ function FOE:HandleCommand(msg)
         print(("  %s <text>   look up a character name or BattleTag"):format(cmd))
         print(("  %s dislikes   open the list of players you don't like"):format(cmd))
         print(("  %s dislikes print   show that list in chat"):format(cmd))
-        print(("  %s dislike <name>   add a player to that list, or edit their reason"):format(cmd))
+        print(("  %s dislike <name>   add a player to that list, or edit their reason. With no name it uses your target."):format(cmd))
+        print("  Tip: type the command, then Shift + click a name in chat to put it in. Or right-click the name and choose the FriendOrFoe entry.")
         print(("  %s alerts   the alert bars for foes: what they watch for, and %s alerts test to see sample bars"):format(cmd, cmd))
         print(("  %s scan   read the friend list now"):format(cmd))
     else
@@ -332,6 +335,7 @@ function FOE:Debug()
             tostring(frame:GetParent() and frame:GetParent():GetName()), tostring(point),
             tostring(relative and relative:GetName()), tostring(relPoint), tostring(x and math.floor(x)), tostring(y and math.floor(y))))
     end
+    print(("  right-click menus hooked for the add-to-dislikes entry: %s"):format(tostring(FOE.Dislikes and FOE.Dislikes.hookedMenus)))
     print(("  Menu.ModifyMenu: %s, Menu.PrintOpenMenuTags: %s"):format(Yes(Menu and Menu.ModifyMenu), Yes(Menu and Menu.PrintOpenMenuTags)))
     print(("  templates: ButtonFrameTemplate %s, WowScrollBoxList %s, MinimalScrollBar %s"):format(
         Yes(C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("ButtonFrameTemplate")),

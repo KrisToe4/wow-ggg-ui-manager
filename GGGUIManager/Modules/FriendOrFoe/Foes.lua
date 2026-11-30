@@ -119,6 +119,11 @@ local function RemoveSelected()
     Foes:Refresh()
 end
 
+-- /foe dislike with no name: add the target.
+function Foes:AddTarget()
+    AddFoe()
+end
+
 function Foes:Refresh()
     if not window or not window:IsShown() then return end
     if selected and not FOE.db.dislikes[selected] then selected = nil end

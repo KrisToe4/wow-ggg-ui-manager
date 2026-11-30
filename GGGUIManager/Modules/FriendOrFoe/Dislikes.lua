@@ -162,26 +162,65 @@ local MENUS = {
     "COMMUNITIES_WOW_MEMBER", "COMMUNITIES_GUILD_MEMBER", "RECENT_ALLY", "RECENT_ALLY_OFFLINE",
 }
 
+local function Readable(value)
+    return value ~= nil and not (issecretvalue and issecretvalue(value))
+end
+
+-- Works out which player a menu is about. The game gives a unit for unit frames and nameplates. For a name clicked in
+-- chat there is no unit: the name can be "Name" or "Name-Realm", and the sender of that chat line gives the class and
+-- the realm. Returns name, realm, class and level, or nil when the menu is not about another player.
+local function PlayerFromContext(contextData)
+    if contextData.bnetIDAccount or contextData.battleTag then return nil end -- a Battle.net friend, not a character
+
+    local unit, name, realm = contextData.unit, contextData.name, contextData.server
+    local class, level
+    if unit then
+        local okPlayer, isPlayer = pcall(UnitIsPlayer, unit)
+        if not (okPlayer and Readable(isPlayer) and isPlayer) then return nil end
+        local okSelf, isSelf = pcall(UnitIsUnit, unit, "player")
+        if okSelf and Readable(isSelf) and isSelf then return nil end
+        if not name then
+            local okName, unitName, unitRealm = pcall(UnitName, unit)
+            if okName then name, realm = unitName, realm or unitRealm end
+        end
+        local okClass, className = pcall(UnitClass, unit)
+        if okClass and Readable(className) then class = className end
+        local okLevel, unitLevel = pcall(UnitLevel, unit)
+        if okLevel and Readable(unitLevel) then level = unitLevel end
+    else
+        local guid = contextData.guid
+        if not guid and contextData.lineID and C_ChatInfo and C_ChatInfo.GetChatLineSenderGUID then
+            local okGuid, senderGuid = pcall(C_ChatInfo.GetChatLineSenderGUID, contextData.lineID)
+            if okGuid then guid = senderGuid end
+        end
+        if Readable(guid) and type(guid) == "string" and GetPlayerInfoByGUID then
+            local ok, localizedClass, _, _, _, _, guidName, guidRealm = pcall(GetPlayerInfoByGUID, guid)
+            if ok then
+                if Readable(localizedClass) and localizedClass ~= "" then class = localizedClass end
+                if not name and Readable(guidName) and guidName ~= "" then name = guidName end
+                if (not realm or realm == "") and Readable(guidRealm) and guidRealm ~= "" then realm = guidRealm end
+            end
+        end
+    end
+
+    if not (Readable(name) and type(name) == "string" and name ~= "") then return nil end
+    -- A name from a chat link can carry its realm: "Name-Realm".
+    local bareName, nameRealm = name:match("^([^-]+)%-(.+)$")
+    if bareName then
+        name = bareName
+        if not realm or realm == "" then realm = nameRealm end
+    end
+    local okMe, myName = pcall(UnitName, "player")
+    if okMe and name == myName then return nil end
+    return name, realm, class, level
+end
+
 local function AddEntry(owner, rootDescription, contextData)
     if not contextData then return end
+    local name, realm, class, level = PlayerFromContext(contextData)
+    if not name then return end
 
-    local unit = contextData.unit
-    local name = contextData.name
-    if unit then
-        if not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
-        name = name or UnitName(unit)
-    end
-    if not name or name == "" or name == UnitName("player") then return end
-
-    local info = {
-        name = name,
-        realm = FOE.NormalizeRealm(contextData.server),
-    }
-    if unit then
-        info.class = UnitClass(unit)
-        info.level = UnitLevel(unit)
-    end
-
+    local info = { name = name, realm = FOE.NormalizeRealm(realm), class = class, level = level }
     local existing = Dislikes:Get(info.name, info.realm)
     rootDescription:CreateDivider()
     rootDescription:CreateButton(
@@ -189,14 +228,49 @@ local function AddEntry(owner, rootDescription, contextData)
         function() Dislikes:Open(info) end)
 end
 
+-- Every player-style menu the game has, not only the ones listed above, so the entry shows whichever menu a clicked
+-- chat name, nameplate or list row opens. Menus about Battle.net accounts, pets and yourself are left out.
+local EXTRA_WORDS = { "PLAYER", "FRIEND", "GUILD", "PARTY", "RAID", "ROSTER", "MEMBER", "RECENT", "TARGET", "FOCUS",
+    "COMMUNITIES", "CHAT" }
+local SKIP_WORDS = { "^BN_", "GLUE", "SELF", "PET", "DISCORD", "RAF" }
+
+local function MenuNames()
+    local names, seen = {}, {}
+    local function Add(which)
+        if not seen[which] then
+            seen[which] = true
+            names[#names + 1] = which
+        end
+    end
+    for _, which in ipairs(MENUS) do Add(which) end
+    if type(UnitPopupMenus) == "table" then
+        for which in pairs(UnitPopupMenus) do
+            if type(which) == "string" then
+                local skip = false
+                for _, word in ipairs(SKIP_WORDS) do
+                    if which:find(word) then skip = true break end
+                end
+                if not skip then
+                    for _, word in ipairs(EXTRA_WORDS) do
+                        if which:find(word, 1, true) then Add(which) break end
+                    end
+                end
+            end
+        end
+    end
+    return names
+end
+
 function Dislikes:Init()
     if not (Menu and Menu.ModifyMenu) then
         print(PREFIX .. ("this client has no menu hook, so the right-click entry is not available. %s dislike <name> still works."):format(FOE.command or "/foe"))
         return
     end
-    for _, menu in ipairs(MENUS) do
-        pcall(Menu.ModifyMenu, "MENU_UNIT_" .. menu, AddEntry)
+    local count = 0
+    for _, menu in ipairs(MenuNames()) do
+        if pcall(Menu.ModifyMenu, "MENU_UNIT_" .. menu, AddEntry) then count = count + 1 end
     end
+    Dislikes.hookedMenus = count
 end
 
 ---------------------------------------------------------------------

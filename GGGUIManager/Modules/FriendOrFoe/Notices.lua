@@ -8,9 +8,12 @@ local FOE = ns.FriendOrFoe
 -- target by itself, because the game needs a real click for that. The design follows the Huntmaster rare bar.
 --
 -- Secure-frame notes: the click buttons are protected, so they are never shown, hidden or re-pointed in combat. Each
--- bar is a plain wrapper frame (free to show and hide in combat) that holds a protected button that stays shown. The
--- macro text is only written out of combat. An alert that needs a macro and arrives in combat is queued, and appears
--- when combat ends. Alerts that need no macro show at once.
+-- bar is a plain wrapper frame that holds a protected button as a child, and the button stays shown, so hiding the bar
+-- hides it. A frame that a protected frame is anchored to becomes protected too (the game then blocks Show and Hide in
+-- combat), so each button is anchored to the screen and never to its bar. That means the buttons are laid out by
+-- number from the saved position, and dragging the bars is done here and not by the game. The macro text is only
+-- written out of combat. An alert that needs a macro and arrives in combat is queued, and appears when combat ends.
+-- Alerts that need no macro show at once.
 --
 -- Right-click a bar or click its x to dismiss it. Shift + drag a bar to move them. /foe alerts lists the switches.
 
@@ -40,6 +43,7 @@ local container
 local cooldown = {} -- [key] = GetTime() until which no new bar is raised for that foe
 local pending = {} -- alerts that need a macro and arrived in combat: [key] = alert
 local previewing = false
+local drag -- while the bars are being dragged: where the cursor and the bars started
 
 ---------------------------------------------------------------------
 -- Settings
@@ -136,6 +140,28 @@ local function ReleaseBar(bar, cool)
     bar:Hide()
 end
 
+-- The bars' offset from the top centre of the screen.
+local function Offsets()
+    local point = FOE.db and FOE.db.noticePoint
+    return (point and point[1]) or DEFAULT_X, (point and point[2]) or DEFAULT_Y
+end
+
+-- Puts each protected click button over its bar, anchored to the screen. Out of combat only.
+local function LayoutClicks()
+    if InCombatLockdown() then
+        Notices.layoutPending = true
+        return
+    end
+    Notices.layoutPending = false
+    local x, y = Offsets()
+    for index, bar in ipairs(bars) do
+        local top = y - (index - 1) * (BAR_H + BAR_GAP)
+        bar.click:ClearAllPoints()
+        bar.click:SetPoint("TOPLEFT", UIParent, "TOP", x - BAR_W / 2 + 2, top - 2)
+        bar.click:SetPoint("BOTTOMRIGHT", UIParent, "TOP", x + BAR_W / 2 - 26, top - BAR_H + 2)
+    end
+end
+
 local function CreateBar(index)
     local bar = CreateFrame("Frame", "GGGFriendOrFoeNoticeBar" .. index, container,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -175,8 +201,7 @@ local function CreateBar(index)
 
     -- The protected click button. It stays shown, and the wrapper decides whether it can be seen.
     local click = CreateFrame("Button", "GGGFriendOrFoeNoticeClick" .. index, bar, "SecureActionButtonTemplate")
-    click:SetPoint("TOPLEFT", 2, -2)
-    click:SetPoint("BOTTOMRIGHT", -26, 2)
+    -- No anchor to the bar here, LayoutClicks puts it over the bar.
     click:SetFrameLevel(bar:GetFrameLevel() + 2)
     -- Register both down and up and force release-click, otherwise the secure action can silently never fire.
     click:RegisterForClicks("AnyDown", "AnyUp")
@@ -184,12 +209,12 @@ local function CreateBar(index)
     click:RegisterForDrag("LeftButton")
     click:SetScript("OnDragStart", function()
         if InCombatLockdown() or not IsShiftKeyDown() then return end
-        container:StartMoving()
+        local cursorX, cursorY = GetCursorPosition()
+        local scale = UIParent:GetEffectiveScale()
+        local x, y = Offsets()
+        drag = { cx = cursorX / scale, cy = cursorY / scale, x = x, y = y }
     end)
-    click:SetScript("OnDragStop", function()
-        container:StopMovingOrSizing()
-        Notices:SavePosition()
-    end)
+    click:SetScript("OnDragStop", function() drag = nil end)
     click:SetScript("OnEnter", function() bar.hover:Show() end)
     click:SetScript("OnLeave", function() bar.hover:Hide() end)
     click:SetScript("PostClick", function(_, button, down)
@@ -335,17 +360,10 @@ end
 ---------------------------------------------------------------------
 function Notices:ApplyPosition()
     if not container then return end
-    local point = FOE.db and FOE.db.noticePoint
+    local x, y = Offsets()
     container:ClearAllPoints()
-    container:SetPoint("TOP", UIParent, "TOP", point and point[1] or DEFAULT_X, point and point[2] or DEFAULT_Y)
-end
-
-function Notices:SavePosition()
-    if not container then return end
-    local left, right, top = container:GetLeft(), container:GetRight(), container:GetTop()
-    if not (left and right and top) then return end
-    FOE.db.noticePoint = { (left + right) / 2 - UIParent:GetWidth() / 2, top - UIParent:GetTop() }
-    self:ApplyPosition()
+    container:SetPoint("TOP", UIParent, "TOP", x, y)
+    LayoutClicks()
 end
 
 ---------------------------------------------------------------------
@@ -412,7 +430,6 @@ function Notices:Init()
     container:SetSize(BAR_W, MAX_BARS * (BAR_H + BAR_GAP))
     container:SetFrameStrata("HIGH")
     container:SetClampedToScreen(true)
-    container:SetMovable(true)
     self.container = container
     for index = 1, MAX_BARS do bars[index] = CreateBar(index) end
     self.bars = bars
@@ -421,6 +438,16 @@ function Notices:Init()
     -- The time-left strips and the end of each bar.
     local since = 0
     container:SetScript("OnUpdate", function(_, elapsed)
+        if drag then
+            if InCombatLockdown() then
+                drag = nil
+            else
+                local cursorX, cursorY = GetCursorPosition()
+                local scale = UIParent:GetEffectiveScale()
+                FOE.db.noticePoint = { drag.x + (cursorX / scale - drag.cx), drag.y + (cursorY / scale - drag.cy) }
+                Notices:ApplyPosition()
+            end
+        end
         since = since + elapsed
         if since < 0.1 then return end
         since = 0
@@ -444,7 +471,12 @@ function Notices:Init()
     -- A zone change forgets what was queued and what was cooling down.
     local events = CreateFrame("Frame")
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
-    events:SetScript("OnEvent", function()
+    events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    events:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if Notices.layoutPending then LayoutClicks() end
+            return
+        end
         wipe(pending)
         wipe(cooldown)
     end)
