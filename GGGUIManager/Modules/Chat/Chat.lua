@@ -296,6 +296,12 @@ end
 function Chat:Enable()
     if self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:Exempt("Chat", "chat-editor", "opens on demand")
+            L:Exempt("Chat", "chat-copy", "opens on demand")
+        end, ns.Layout)
+    end
     local ok, err = pcall(function()
         local events = CreateFrame("Frame")
         events:SetScript("OnEvent", OnEvent)
@@ -355,7 +361,7 @@ function Chat:Enable()
         local panel = self.Panel
         if ns.Drawers and ns.Drawers.active then
             ns.Drawers:Register({
-                id = "chat", title = "Chat", icon = "Interface\\Icons\\INV_Letter_15", side = "left",
+                id = "chat", title = "Chat", icon = "Interface\\Icons\\INV_Letter_15", quadrant = "bottom-left",
                 build = function() return panel:Build() end,
             })
         else

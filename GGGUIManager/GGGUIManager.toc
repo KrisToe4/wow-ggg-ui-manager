@@ -9,6 +9,10 @@ Core.lua
 Config\Config.lua
 Config\Panels.lua
 Config\Minimap.lua
+Modules\Layout\Layout.lua
+Modules\Layout\Overlay.lua
+Modules\Layout\Survey.lua
+Modules\Layout\Alerts.lua
 Modules\Drawers\Drawers.lua
 Modules\Chat\Chat.lua
 Modules\Chat\Panel.lua

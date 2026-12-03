@@ -177,6 +177,11 @@ end
 function Bags:Enable()
     if Bags.blocked or Bags.active then return end
     Bags.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:Exempt("Bags", "bags-windows", "the combined bag window, bank memory, filters, pinned and sell lists open on demand")
+        end, ns.Layout)
+    end
     Bags:Start() -- builds the window and takes over the bag keys (Window.lua)
     Bags.Bank:Start() -- remembers the bank while it is open (Bank.lua)
 

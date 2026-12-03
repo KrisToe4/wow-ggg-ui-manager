@@ -407,7 +407,7 @@ function Inventory:Enable()
         end)
         self.events = events
         ns.Drawers:Register({
-            id = "inventory", title = "Inventory", icon = "Interface\\Icons\\INV_Misc_Bag_08", side = "right",
+            id = "inventory", title = "Inventory", icon = "Interface\\Icons\\INV_Misc_Bag_08", quadrant = "bottom-right",
             build = function() return window:Build() end,
         })
         self:ApplyBagBar()

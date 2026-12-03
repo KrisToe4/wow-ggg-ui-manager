@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
 -- Cluster part: action bars 1 to 4 (SDD CLU-11, CLU-17). Each bar is 12 secure buttons of the "action" type in a
--- grid of 3 columns by 4 rows, numbered across and then down. A button is bound to the same action slot as the
+-- grid of 3 columns by 4 rows (4 by 3 when the bars sit in the layout cells), numbered across and then down. A button is bound to the same action slot as the
 -- game's own bar, so the same abilities and macros show and clicking works in combat without addon code.
 --
 -- Shown on each button: icon, cooldown, count, key text, macro name, grey when unusable, red when out of range
@@ -9,7 +9,6 @@ local addonName, ns = ...
 
 local Cluster = ns.Cluster
 
-local COLUMNS, ROWS = 3, 4
 local TICK = 0.2 -- seconds between usable and range checks (INV-05)
 
 -- Blizzard's bars: slots and the key binding commands that go with them (CLU-11).
@@ -190,6 +189,7 @@ end
 
 local function BuildBar(bar, container, rect)
     local size, gap = Cluster.BUTTON_SIZE, Cluster.BUTTON_GAP
+    local COLUMNS, ROWS = Cluster.BAR_COLUMNS, Cluster.BAR_ROWS -- 4 by 3 in a layout cell, 3 by 4 in the old block
 
     local holder = CreateFrame("Frame", "GGGUIManagerCluster" .. bar.name, container)
     holder:SetPoint("TOPLEFT", container, "TOPLEFT", rect[1], -rect[2])

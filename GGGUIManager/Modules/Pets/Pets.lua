@@ -145,7 +145,7 @@ function Pets:Enable()
         if self.StartSkillWatch then self:StartSkillWatch() end
         if ns.Drawers and ns.Drawers.active then
             ns.Drawers:Register({
-                id = "pets", title = "Hunter pets", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", side = "right",
+                id = "pets", title = "Hunter pets", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", quadrant = "bottom-right",
                 build = function() return window:Build() end,
             })
         end

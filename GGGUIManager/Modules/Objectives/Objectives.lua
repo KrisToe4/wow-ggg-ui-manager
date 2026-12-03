@@ -311,6 +311,11 @@ end
 function Objectives:Enable()
     if self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:Exempt("Objectives", "zone-quests", "opens on demand")
+        end, ns.Layout)
+    end
     local ok, err = pcall(function()
         local window = self.Window
         local events = CreateFrame("Frame")
@@ -323,7 +328,7 @@ function Objectives:Enable()
 
         if ns.Drawers and ns.Drawers.active then
             ns.Drawers:Register({
-                id = "objectives", title = "Quest objectives", icon = "Interface\\Icons\\INV_Misc_Note_01", side = "left",
+                id = "objectives", title = "Quest objectives", icon = "Interface\\Icons\\INV_Misc_Note_01", quadrant = "top-right",
                 build = function() return window:Build() end,
             })
         else

@@ -46,6 +46,13 @@ end
 
 function Hunter:Enable()
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:Inside("Hunter", "hunter-widgets", "cluster-player")
+            L:AlertUser("Hunter", "hunter-dead-zone")
+            L:Exempt("Hunter", "hunter-nameplate", "follows the target nameplate, allowed in the centre")
+        end, ns.Layout)
+    end
     for _, name in ipairs(self.partOrder) do
         local part = self.parts[name]
         if part.Enable then pcall(part.Enable, part) end
@@ -66,7 +73,7 @@ end
 local HELP = {
     "  /ggg hunter ammo   show your ammo. ammo <warn> <critical> sets the alert counts",
     "  /ggg hunter pet   show pet mood, level and training points. pet alerts turns pet alerts on or off",
-    "  /ggg hunter deadzone   on, off, unlock or lock the dead zone warning",
+    "  /ggg hunter deadzone   on or off for the dead zone warning",
     "  /ggg hunter macros   create or update the hunter macros",
     "  /ggg hunter range   print the range measurements for your target (experiment)",
     "  /ggg hunter cooldowns   check the essential cooldowns frame in the player area",

@@ -4,20 +4,21 @@ local Track = ns.Track
 -- The alert bars for tracked names. When the scanner finds a tracked monster or player, a blue bar appears near the top
 -- of the screen with its name, where and when it was last seen, and a sound plays. Clicking the bar targets it with a
 -- secure macro (/targetexact). The addon can never target by itself, because the game needs a real click for that.
--- Right-click a bar or click its x to dismiss it, and Shift + drag to move the bars. The design is the one the
--- FriendOrFoe alert bars use, including the combat rules below.
+-- Right-click a bar or click its x to dismiss it. The bars show in the alert stack, the notification area of the layout
+-- (Layout/Alerts.lua), 255 pixels wide at most. The design is the one the FriendOrFoe alert bars use, including the combat
+-- rules below.
 --
 -- Secure-frame notes: the click buttons are protected, so they are never shown, hidden or re-pointed in combat. A frame
 -- that a protected frame is anchored to becomes protected too (the game then blocks Show and Hide in combat), so each
--- button is a child of its bar but anchored to the screen and never to the bar. The buttons are laid out by number from
--- the saved position, and dragging the bars is done here. The macro text is only written out of combat. An alert that
--- arrives in combat is queued, and the bar appears when combat ends.
+-- button is a child of its bar but anchored to the screen and never to the bar. The alert stack places the bar and, out of
+-- combat, the button (PlaceClick). The macro text is only written out of combat. An alert that arrives in combat is queued,
+-- and the bar appears when combat ends.
 
 local Bars = {}
 Track.Bars = Bars
 
-local MAX_BARS, BAR_W, BAR_H, BAR_GAP = 3, 330, 54, 4
-local DEFAULT_X, DEFAULT_Y = 370, -60 -- from the top centre of the screen, beside where the FriendOrFoe bars sit
+local MAX_BARS, BAR_H, BAR_GAP = 3, 54, 4
+local BAR_W = 330 -- the width of a column of the alert stack, set when the bars are made
 -- A name pops up at most once every POPUP_INTERVAL seconds, counted from when its bar appeared, whether the bar was dismissed,
 -- ran out or is still up (D-072). A bar that is already up is only kept alive, it is not shown again.
 local POPUP_INTERVAL = 60
@@ -31,7 +32,6 @@ local container
 local cooldown = {} -- [key] = GetTime() until which no new bar is raised for that name
 local pending = {} -- alerts that arrived in combat: [key] = alert
 local previewing = false
-local drag -- while the bars are being dragged: where the cursor and the bars started
 
 ---------------------------------------------------------------------
 -- Sound and text
@@ -94,33 +94,12 @@ end
 ---------------------------------------------------------------------
 -- Position
 ---------------------------------------------------------------------
-local function Offsets()
-    local point = Track.db and Track.db.barPoint
-    return (point and point[1]) or DEFAULT_X, (point and point[2]) or DEFAULT_Y
-end
-
--- Puts each protected click button over its bar, anchored to the screen. Out of combat only.
-local function LayoutClicks()
-    if InCombatLockdown() then
-        Bars.layoutPending = true
-        return
-    end
-    Bars.layoutPending = false
-    local x, y = Offsets()
-    for index, bar in ipairs(bars) do
-        local top = y - (index - 1) * (BAR_H + BAR_GAP)
-        bar.click:ClearAllPoints()
-        bar.click:SetPoint("TOPLEFT", UIParent, "TOP", x - BAR_W / 2 + 2, top - 2)
-        bar.click:SetPoint("BOTTOMRIGHT", UIParent, "TOP", x + BAR_W / 2 - 26, top - BAR_H + 2)
-    end
-end
-
-function Bars:ApplyPosition()
-    if not container then return end
-    local x, y = Offsets()
-    container:ClearAllPoints()
-    container:SetPoint("TOP", UIParent, "TOP", x, y)
-    LayoutClicks()
+-- Puts the protected click button over its bar at the top left (x, y) the alert stack gave it, anchored to the screen.
+-- Out of combat only: the stack calls this only then.
+local function PlaceClick(bar, x, y)
+    bar.click:ClearAllPoints()
+    bar.click:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x + 2, -(y + 2))
+    bar.click:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", x + BAR_W - 26, -(y + BAR_H - 2))
 end
 
 ---------------------------------------------------------------------
@@ -129,6 +108,11 @@ end
 local function ReleaseBar(bar, cool)
     if bar.key and cool and cool > 0 then cooldown[bar.key] = GetTime() + cool end
     bar.alert, bar.key, bar.expires = nil, nil, nil
+    if bar.entry then
+        local entry = bar.entry
+        bar.entry = nil
+        ns.Alerts:Remove(entry)
+    end
     bar:Hide()
 end
 
@@ -136,7 +120,6 @@ local function CreateBar(index)
     local bar = CreateFrame("Frame", "GGGUIManagerTrackBar" .. index, container,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     bar:SetSize(BAR_W, BAR_H)
-    bar:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -(index - 1) * (BAR_H + BAR_GAP))
     bar:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
     bar:SetBackdropColor(0.04, 0.06, 0.10, 0.94)
     bar:SetBackdropBorderColor(0.4, 0.8, 1, 0.95)
@@ -175,15 +158,6 @@ local function CreateBar(index)
     -- Register both down and up and force release-click, otherwise the secure action can silently never fire.
     click:RegisterForClicks("AnyDown", "AnyUp")
     click:SetAttribute("useOnKeyDown", false)
-    click:RegisterForDrag("LeftButton")
-    click:SetScript("OnDragStart", function()
-        if InCombatLockdown() or not IsShiftKeyDown() then return end
-        local cursorX, cursorY = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale()
-        local x, y = Offsets()
-        drag = { cx = cursorX / scale, cy = cursorY / scale, x = x, y = y }
-    end)
-    click:SetScript("OnDragStop", function() drag = nil end)
     click:SetScript("OnEnter", function() bar.hover:Show() end)
     click:SetScript("OnLeave", function() bar.hover:Hide() end)
     click:SetScript("PostClick", function(_, button, down)
@@ -222,14 +196,13 @@ local function FindBar(key)
     end
 end
 
--- A bar to put an alert in. In combat the macro cannot be written, so only a free bar that already holds the right
--- macro will do.
-local function FreeBar(wantedMacro)
-    local combat = InCombatLockdown()
+-- A bar to put an alert in. In combat there is none: the click button can't be written or placed then, so the alert waits
+-- for the end of combat.
+local function FreeBar()
+    if InCombatLockdown() then return nil end
     for _, bar in ipairs(bars) do
-        if not bar.alert and (not combat or bar.macro == wantedMacro) then return bar end
+        if not bar.alert then return bar end
     end
-    if combat then return nil end
     -- All slots busy: recycle the one closest to running out (never a preview bar).
     local oldest
     for _, bar in ipairs(bars) do
@@ -248,6 +221,10 @@ local function FillBar(bar, alert)
     bar.expires = GetTime() + (alert.preview and 86400 or Duration())
     ApplyMacro(bar)
     Paint(bar)
+    -- The bar takes a place in the alert stack (D-078). The click button is placed with it, out of combat.
+    bar.entry = ns.Alerts:Add({ owner = "Track", id = "track-bar", frame = bar, height = BAR_H, secure = true,
+        place = function(x, y) PlaceClick(bar, x, y) end,
+        onRemove = function() ReleaseBar(bar, DISMISS_COOLDOWN) end })
     bar:Show()
 end
 
@@ -295,7 +272,6 @@ end
 function Bars:FlushPending()
     if InCombatLockdown() then return end
     wipe(pending)
-    if self.layoutPending then LayoutClicks() end
     for _, bar in ipairs(bars) do
         local wanted = bar.alert and MacroOf(bar.alert) or nil
         if bar.alert and bar.macro ~= wanted then ApplyMacro(bar) end
@@ -318,7 +294,7 @@ function Bars:Preview()
                 previousSeen = time() - 1800, previousZone = "Tanaris", preview = true })
         end
     end
-    print(ns.PREFIX .. (previewing and "track bar preview on. Shift + drag to move it. /ggg track test again turns it off."
+    print(ns.PREFIX .. (previewing and "track bar preview on. /ggg track test again turns it off."
         or "track bar preview off."))
 end
 
@@ -328,26 +304,16 @@ end
 function Bars:Init()
     if container then return end
     container = CreateFrame("Frame", "GGGUIManagerTrackBars", UIParent)
-    container:SetSize(BAR_W, MAX_BARS * (BAR_H + BAR_GAP))
+    BAR_W = ns.Alerts:Width()
+    container:SetSize(1, 1) -- only holds the bars and their timer, the alert stack places them
+    container:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     container:SetFrameStrata("HIGH")
-    container:SetClampedToScreen(true)
     self.container = container
     for index = 1, MAX_BARS do bars[index] = CreateBar(index) end
     self.bars = bars
-    self:ApplyPosition()
 
     local since = 0
     container:SetScript("OnUpdate", function(_, elapsed)
-        if drag then
-            if InCombatLockdown() then
-                drag = nil
-            else
-                local cursorX, cursorY = GetCursorPosition()
-                local scale = UIParent:GetEffectiveScale()
-                Track.db.barPoint = { drag.x + (cursorX / scale - drag.cx), drag.y + (cursorY / scale - drag.cy) }
-                Bars:ApplyPosition()
-            end
-        end
         since = since + elapsed
         if since < 0.1 then return end
         since = 0
@@ -374,7 +340,6 @@ function Bars:Init()
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_REGEN_ENABLED" then
-            if Bars.layoutPending then LayoutClicks() end
             return
         end
         wipe(pending)

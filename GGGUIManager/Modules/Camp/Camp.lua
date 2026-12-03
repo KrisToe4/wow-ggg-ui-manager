@@ -232,6 +232,9 @@ end
 
 function Camp:Enable()
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L) L:Inside("Camp", "camp", "the Inventory tab") end, ns.Layout)
+    end
     if holder then
         holder:Show()
         Schedule()

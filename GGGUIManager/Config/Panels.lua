@@ -28,8 +28,9 @@ local DESCRIPTIONS = {
     Bags = "one combined bag window, junk selling and the remembered bank",
     FriendOrFoe = "friends' alts, the foes list and foe alerts",
     Track = "a list of monsters and players to watch for, and from quests",
-    Drawers = "drawers on the left and right screen edges that hold tabs, such as the track window",
+    Drawers = "four drawers, one in each quadrant at the screen edges, that hold tabs, such as the track window",
     Zoning = "actions that run when you enter a new zone, each switched on or off in the settings window",
+    Layout = "the 10 by 10 screen grid and the cells modules reserve, with a grid overlay and a survey",
     Objectives = "the quest objectives tracker as a tab of the left drawer",
     Meters = "the Battle Report: the damage meter and a threat list with an aggro warning, as a tab of the left drawer that opens when combat starts",
     Pets = "a database of tameable hunter pets, with the source's credit and address",
@@ -136,9 +137,6 @@ Config:AddPanel("hunter", "Hunter", function(view)
     view:Space(8)
     view:Header("Actions")
     view:Button("Create or update the hunter macros", function() Run("hunter macros") end)
-    view:Button("Move the dead zone box", function() Run("hunter deadzone unlock") end,
-        { tip = "Drag the box where you want it, then press Lock below." })
-    view:Button("Lock the dead zone box", function() Run("hunter deadzone lock") end)
 end)
 
 ---------------------------------------------------------------------
@@ -392,21 +390,29 @@ Config:AddPanel("drawers", "Drawers", function(view)
         view:Note("The Drawers module is not running.")
         return
     end
-    view:Note("A drawer on each side of the screen holds tabs. Click a tab at the screen edge to slide its drawer open, and click it again to close it.")
-    view:Button("Open or close the left drawer", function() Run("drawers left") end)
-    view:Button("Open or close the right drawer", function() Run("drawers right") end)
+    view:Note("Four drawers, one in each quadrant of the screen, hold tabs. Click a tab at the screen edge to slide its drawer open, and click it again to close it.")
+    for _, name in ipairs({ "top left", "top right", "bottom left", "bottom right" }) do
+        view:Button(("Open or close the %s drawer"):format(name), function() Run("drawers " .. name) end)
+    end
     view:Space(8)
     view:Header("Tabs")
     local list = drawers:List()
     if #list == 0 then view:Note("No tabs yet. Modules add their windows here.") end
+    local ORDER = { "top-left", "top-right", "bottom-left", "bottom-right" }
+    local function Next(q)
+        for index, name in ipairs(ORDER) do
+            if name == q then return ORDER[index % #ORDER + 1] end
+        end
+        return ORDER[1]
+    end
+    local function Words(q) return (q:gsub("-", " ")) end
     for _, info in ipairs(list) do
-        local other = info.side == "left" and "right" or "left"
-        view:Button(("Move %s to the %s"):format(info.title, other), function()
-            -- The tab's side is read again here, since it may have been moved since the section was drawn.
+        view:Button(("Move %s to the %s drawer"):format(info.title, Words(Next(info.quadrant))), function()
+            -- The tab's drawer is read again here, since it may have been moved since the section was drawn.
             for _, now in ipairs(drawers:List()) do
-                if now.id == info.id then Run(("drawers move %s %s"):format(info.id, now.side == "left" and "right" or "left")) end
+                if now.id == info.id then Run(("drawers move %s %s"):format(info.id, Words(Next(now.quadrant)))) end
             end
-        end, { tip = ("%s is on the %s now. Pressing this swaps it to the other side."):format(info.title, info.side) })
+        end, { tip = ("%s is in the %s drawer now. Pressing this moves it to the next one."):format(info.title, Words(info.quadrant)) })
     end
 end)
 

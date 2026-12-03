@@ -78,21 +78,31 @@ local alertToken = 0
 function Meters:Alert(text)
     if not alert then
         alert = CreateFrame("Frame", "GGGUIManagerMetersAlert", UIParent)
-        alert:SetSize(400, 60)
-        alert:SetPoint("CENTER", UIParent, "CENTER", 0, 180)
         alert:SetFrameStrata("FULLSCREEN_DIALOG")
+        local back = alert:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0.5, 0, 0, 0.55)
         alert.text = alert:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
         alert.text:SetAllPoints()
-        alert.text:SetTextColor(1, 0.2, 0.1)
+        alert.text:SetTextColor(1, 0.9, 0.85)
         alert:Hide()
     end
+    -- It shows in the alert stack (D-078), a new one in place of one that is still up.
+    alert:SetSize(ns.Alerts:Width(), 44)
+    if alert.entry then ns.Alerts:Remove(alert.entry) end
     alert.text:SetText(text)
     alert:SetAlpha(1)
+    alert.entry = ns.Alerts:Add({ owner = "Meters", id = "aggro", frame = alert, height = 44,
+        onRemove = function() alert:Hide() end })
     alert:Show()
     alertToken = alertToken + 1
     local token = alertToken
     C_Timer.After(2.5, function()
-        if token == alertToken then alert:Hide() end
+        if token == alertToken then
+            if alert.entry then ns.Alerts:Remove(alert.entry) end
+            alert.entry = nil
+            alert:Hide()
+        end
     end)
     if self.db.sound ~= false then
         local kit = (_G.SOUNDKIT and _G.SOUNDKIT.RAID_WARNING) or 8959
@@ -116,13 +126,18 @@ end
 function Meters:Enable()
     if self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:AlertUser("Meters", "meters-aggro")
+        end, ns.Layout)
+    end
     local ok, err = pcall(function()
         if not (ns.Drawers and ns.Drawers.active) then
             print(ns.PREFIX .. "Meters needs the Drawers module, which is off, so the game's own damage meter stays.")
             return
         end
         ns.Drawers:Register({
-            id = "meters", title = "Battle Report", icon = "Interface\\Icons\\INV_Sword_04", side = "left",
+            id = "meters", title = "Battle Report", icon = "Interface\\Icons\\INV_Sword_04", quadrant = "top-left",
             build = function() return Meters.Window:Build() end,
         })
 

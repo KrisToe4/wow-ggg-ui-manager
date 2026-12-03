@@ -150,18 +150,32 @@ Cluster:AddPart("TargetFrames", {
     area = "targets",
     defaultFrames = { "TargetFrame", "FocusFrame" }, -- their target of target frames are their children (CLU-24)
     Build = function(container, rect)
-        local width = math.floor((rect[3] - GAP * 3) / 4)
         local frames = {}
-        for index, unit in ipairs({ "target", "targettarget", "focus", "focustarget" }) do
+        local left, right = Cluster.areas.targetsLeft, Cluster.areas.targetsRight
+        local function Add(unit, x, y, width, height)
             frames[#frames + 1] = CreateFrameFor({
                 globalName = "GGGUIManagerCluster" .. unit:gsub("^%l", string.upper),
                 unit = unit,
                 container = container,
-                x = rect[1] + (index - 1) * (width + GAP),
-                y = rect[2],
+                x = x,
+                y = y,
                 width = width,
-                height = rect[4],
+                height = height,
             })
+        end
+        if left and right then
+            -- In the layout cells: target and target of target in one, focus and focus target in the other.
+            for _, pair in ipairs({ { left, "target", "targettarget" }, { right, "focus", "focustarget" } }) do
+                local area = pair[1]
+                local width = math.floor((area[3] - GAP) / 2)
+                Add(pair[2], area[1], area[2], width, area[4])
+                Add(pair[3], area[1] + width + GAP, area[2], width, area[4])
+            end
+        else
+            local width = math.floor((rect[3] - GAP * 3) / 4)
+            for index, unit in ipairs({ "target", "targettarget", "focus", "focustarget" }) do
+                Add(unit, rect[1] + (index - 1) * (width + GAP), rect[2], width, rect[4])
+            end
         end
 
         -- A new target or focus changes what every frame shows, including the target of target frames.

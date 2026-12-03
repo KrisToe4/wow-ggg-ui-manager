@@ -37,6 +37,12 @@ end
 function Module:Enable()
     if FOE.blocked or self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:AlertUser("FriendOrFoe", "foe-notices")
+            L:Exempt("FriendOrFoe", "foe-dislike-dialog", "opens on demand")
+        end, ns.Layout)
+    end
     FOE:Start()
 end
 

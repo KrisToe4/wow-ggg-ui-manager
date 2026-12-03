@@ -42,6 +42,7 @@ local CONTAINER_W = x_bar4 + BAR_W
 local CONTAINER_H = TARGET_H + GAP + MAIN_H
 
 Cluster.BUTTON_SIZE, Cluster.BUTTON_GAP = BUTTON_SIZE, BUTTON_GAP
+Cluster.BAR_COLUMNS, Cluster.BAR_ROWS = 3, 4
 
 Cluster.areas = {
     targets = { x_player, 0, UNIT_W * 2 + GAP, TARGET_H, "Target frames" },
@@ -54,6 +55,78 @@ Cluster.areas = {
 }
 
 ---------------------------------------------------------------------
+-- Areas from the layout grid (D-074, D-075)
+---------------------------------------------------------------------
+-- The cells the Cluster reserves. They are reserved in Init, before the parts are built, because the parts are built in
+-- Init too.
+local RESERVATIONS = {
+    { "cluster-player", "-1,-4:-1,-5", "player frame, cast bar and class widgets" },
+    { "cluster-pet", "1,-4:1,-5", "pet frame and pet bar" },
+    { "cluster-bars-left", "-2,-5", "action bars 1 and 2" },
+    { "cluster-bars-right", "2,-5", "action bars 3 and 4" },
+    { "cluster-targets-left", "-2,-4", "target and target of target" },
+    { "cluster-targets-right", "2,-4", "focus and focus target" },
+}
+
+local function ReserveCells()
+    local L = ns.Layout
+    if not (L and L.active) then return end
+    for _, entry in ipairs(RESERVATIONS) do
+        pcall(L.Reserve, L, { owner = "Cluster", id = entry[1], cells = entry[2], note = entry[3] })
+    end
+end
+
+-- Rectangles of the areas taken from the reserved cells, as { x, y, w, h, label } measured from the top left of the
+-- screen, or nil when a reservation is missing (the Layout module is off) and the old block layout is used instead.
+local BAR_GAP = 6 -- space between the two bars of a cell
+local function AreasFromLayout()
+    local L = ns.Layout
+    if not (L and L.active) then return nil end
+    local height = UIParent:GetHeight()
+    local box = {}
+    for _, entry in ipairs(RESERVATIONS) do
+        local left, bottom, w, h = L:BoxOf(entry[1])
+        if not left then return nil end
+        box[entry[1]] = { left, height - (bottom + h), w, h }
+    end
+
+    -- Action bars: two bars of 4 columns by 3 rows side by side in one cell. The buttons are the largest size that fits
+    -- the width of the cell (28 pixels on a 2550 pixel wide screen), at most as tall as the cell allows.
+    local columns, rows, gap = 4, 3, BUTTON_GAP
+    local cell = box["cluster-bars-left"]
+    local size = math.floor((cell[3] - 8 - BAR_GAP - 2 * (columns - 1) * gap) / (2 * columns))
+    size = math.max(16, math.min(size, math.floor((cell[4] - 4 - (rows - 1) * gap) / rows)))
+    local barW = columns * size + (columns - 1) * gap
+    local barH = rows * size + (rows - 1) * gap
+    Cluster.BUTTON_SIZE, Cluster.BAR_COLUMNS, Cluster.BAR_ROWS = size, columns, rows
+
+    local function Bars(id, first, second, names)
+        local c = box[id]
+        local x = c[1] + (c[3] - (2 * barW + BAR_GAP)) / 2
+        local y = c[2] + (c[4] - barH) / 2
+        return { x, y, barW, barH, names[1] }, { x + barW + BAR_GAP, y, barW, barH, names[2] }
+    end
+    local areas = {}
+    areas.bar1, areas.bar2 = Bars("cluster-bars-left", "bar1", "bar2", { "Action bar 1", "Action bar 2" })
+    areas.bar3, areas.bar4 = Bars("cluster-bars-right", "bar3", "bar4", { "Action bar 3", "Action bar 4" })
+
+    local p, q = box["cluster-player"], box["cluster-pet"]
+    areas.player = { p[1], p[2], p[3], p[4], "Player" }
+    areas.pet = { q[1], q[2], q[3], q[4], "Pet and pet bar" }
+
+    -- Two target frames side by side in each target cell, along the bottom of the cell next to the action bars.
+    local function Targets(id, label)
+        local c = box[id]
+        local h = math.min(64, c[4] - 8)
+        return { c[1] + 4, c[2] + c[4] - h - 4, c[3] - 8, h, label }
+    end
+    areas.targetsLeft = Targets("cluster-targets-left", "Target frames")
+    areas.targetsRight = Targets("cluster-targets-right", "Focus frames")
+
+    return areas
+end
+
+---------------------------------------------------------------------
 -- Container and placeholders
 ---------------------------------------------------------------------
 local container
@@ -61,11 +134,17 @@ local placeholders = {}
 
 local function BuildContainer()
     container = CreateFrame("Frame", "GGGUIManagerClusterContainer", UIParent)
-    container:SetSize(CONTAINER_W, CONTAINER_H)
-    container:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, OFFSET_Y)
+    if Cluster.fromLayout then
+        -- The areas come from the grid and are measured from the top left of the screen, so the container is the screen.
+        container:SetAllPoints(UIParent)
+    else
+        container:SetSize(CONTAINER_W, CONTAINER_H)
+        container:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, OFFSET_Y)
+    end
     container:SetFrameStrata("LOW")
 
     for name, rect in pairs(Cluster.areas) do
+      if rect[5] then
         local box = container:CreateTexture(nil, "BACKGROUND")
         box:SetPoint("TOPLEFT", container, "TOPLEFT", rect[1], -rect[2])
         box:SetSize(rect[3], rect[4])
@@ -75,6 +154,7 @@ local function BuildContainer()
         label:SetText(rect[5])
         placeholders[#placeholders + 1] = box
         placeholders[#placeholders + 1] = label
+      end
     end
 end
 
@@ -241,6 +321,7 @@ function Cluster:Init(settings)
         if settings[key] == nil then settings[key] = value end
     end
     self.settings = settings
+    ReserveCells()
     ns:AfterCombat(function() self:Build() end)
 end
 
@@ -257,6 +338,10 @@ end
 
 function Cluster:Build()
     if container then return end
+    local fromLayout = AreasFromLayout()
+    if fromLayout then
+        self.areas, self.fromLayout = fromLayout, true
+    end
     BuildContainer()
     ApplyPlaceholders()
     for _, name in ipairs(self.partOrder) do

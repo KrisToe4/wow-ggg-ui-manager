@@ -1,34 +1,37 @@
 local addonName, ns = ...
 
--- Drawers: a panel on the left edge of the screen and one on the right. Each holds a set of tabs. The tabs sit at the
--- screen edge all the time. Click a tab and its drawer slides out with that tab's window in it, click the same tab
--- again and the drawer slides back. Click another tab of the same drawer to swap what it shows.
+-- Drawers: four panels, one in each quadrant of the screen (top left, bottom left, top right, bottom right). Each is the
+-- two outer columns of its quadrant and five rows tall, the cells it reserves in the Layout service (D-074, D-076), and
+-- holds a set of tabs. The tabs sit at the screen edge all the time. Click a tab and its drawer slides out with that tab's
+-- window in it, click the same tab again and the drawer slides back. Click another tab of the same drawer to swap what it
+-- shows.
 --
 -- Lua has no containers of its own. A frame is the container here: the drawer is a plain frame that holds the tab
 -- buttons and the window of the open tab as children, and sliding it moves everything together.
 --
--- Other modules add a tab with ns.Drawers:Register{ id, title, icon, side, width, height, build, dock }:
+-- Other modules add a tab with ns.Drawers:Register{ id, title, icon, quadrant, build, dock }:
 --   id      a short name, used in commands and in the saved settings
 --   title   the name shown in the tab's tooltip
 --   icon    a texture path or file ID for the tab button
---   side    "left" or "right", where it starts (the player can move it with /ggg drawers move)
---   build   returns the window frame, called the first time the tab opens. The drawer sizes it: every drawer runs the
---           full height of the screen and every tab has the same width, so a window must lay itself out to fit
---           whatever size it is given and must not set its own size or position.
+--   quadrant "top-left", "top-right", "bottom-left" or "bottom-right", the drawer it starts in (the player can move it
+--           with /ggg drawers move). Without it, `side` ("left" or "right") puts it in the top drawer of that side.
+--   build   returns the window frame, called the first time the tab opens. The drawer sizes it: every drawer in a
+--           quadrant has the same size, so a window must lay itself out to fit whatever size it is given and must not set
+--           its own size or position.
 --   dock    optional, called once with that frame so the module can drop its own dragging and close button
 -- The window must not be a protected frame: it is shown and hidden by the slide, and that is blocked in combat for a
 -- protected one. Nothing here touches a frame the game owns.
 --
 -- /ggg drawers             list the tabs
--- /ggg drawers left|right  open or close that drawer
+-- /ggg drawers top left|top right|bottom left|bottom right   open or close that drawer
 -- /ggg drawers open <id>   open or close a tab
--- /ggg drawers move <id> left|right
+-- /ggg drawers move <id> <quadrant>
 -- /ggg drawers pin <id>    pin or unpin a tab
 --
 -- Pinning: the small P beside a tab button (or a right-click on the button) pins the tab. A pinned tab keeps its window
 -- open in a drawer of its own at the screen edge, and stays open whatever else is clicked. Pinned tabs stack inwards in the
--- order they were pinned: the first one against the screen edge, the next one beside it, and so on. The ordinary drawer
--- and the tab buttons move inwards to sit beside the last pinned one. Unpinning a tab closes its window.
+-- order they were pinned inside their own quadrant: the first one against the screen edge, the next one beside it, and so
+-- on. The ordinary drawer and the tab buttons move inwards to sit beside the last pinned one. Unpinning a tab closes its window.
 
 local Drawers = {}
 ns:RegisterModule("Drawers", Drawers)
@@ -37,22 +40,57 @@ Drawers.active = false
 
 local SLIDE_TIME = 0.18 -- seconds for a drawer to slide
 local TAB_WIDTH, TAB_HEIGHT, TAB_GAP = 34, 34, 3
-local TAB_TOP = 240 -- how far below the top of the screen the first tab button is, clear of the minimap and the buffs
-Drawers.WIDTH = 380 -- the width of every drawer, whichever tab is open
+local TAB_TOP = 240 -- how far below the top of the screen the first tab button is in a top drawer, clear of the minimap and the buffs
+local TAB_TOP_BOTTOM = 8 -- and how far below the top of a bottom drawer
 
 local tabs, byId = {}, {} -- the registered tabs in order, and by id
-local drawers = {} -- ["left"] and ["right"]
+local drawers = {} -- by quadrant name
 
-local defaults = {
-    assign = {}, -- [tab id] = "left" or "right", the side the player chose
-    sides = {}, -- [side] = { active = tab id, open = true or false }
-    pins = {}, -- [side] = { tab id, ... } the pinned tabs in the order they were pinned
+-- The four drawers: their quadrant name, the side of the screen they sit on, and the cells they reserve.
+local QUADRANTS = { "top-left", "top-right", "bottom-left", "bottom-right" }
+local QUADRANT_CELLS = {
+    ["top-left"] = "-5,5:-4,1", ["bottom-left"] = "-5,-1:-4,-5",
+    ["top-right"] = "4,5:5,1", ["bottom-right"] = "4,-1:5,-5",
+}
+local QUADRANT_TITLE = {
+    ["top-left"] = "top left", ["top-right"] = "top right", ["bottom-left"] = "bottom left", ["bottom-right"] = "bottom right",
+}
+local QUADRANT_FRAME = {
+    ["top-left"] = "TopLeft", ["top-right"] = "TopRight", ["bottom-left"] = "BottomLeft", ["bottom-right"] = "BottomRight",
 }
 
-local function SideOf(tab)
-    local side = (Drawers.db and Drawers.db.assign[tab.id]) or tab.side or "right"
-    if side ~= "left" then side = "right" end
-    return side
+local defaults = {
+    assign = {}, -- [tab id] = quadrant name, the drawer the player chose
+    sides = {}, -- [quadrant] = { active = tab id, open = true or false }
+    pins = {}, -- [quadrant] = { tab id, ... } the pinned tabs in the order they were pinned
+}
+local SAVED_VERSION = 2 -- version 2 keys everything by quadrant, version 1 by left and right
+
+-- A drawer is one and a half columns wide. It still reserves its two columns, so the half column next to it stays empty.
+local DRAWER_COLUMNS = 1.5
+
+local function SideOfQuadrant(q) return q:find("left", 1, true) and "left" or "right" end
+
+-- The quadrant a tab is in: the one the player chose, else the one it asked for, else the top drawer on its old side.
+local function QuadrantOf(tab)
+    local q = Drawers.db and Drawers.db.assign[tab.id]
+    if not (q and QUADRANT_CELLS[q]) then q = tab.quadrant end
+    if not (q and QUADRANT_CELLS[q]) then q = "top-" .. ((tab.side == "left") and "left" or "right") end
+    return q
+end
+
+-- Where a drawer goes, from the cells it reserved: how far its top is from the top of the screen, its width (one and a
+-- half columns of the two it reserves) and its height. Without the Layout module the same cells are worked out here.
+local function Geometry(q)
+    local L = ns.Layout
+    local left, bottom, w, h
+    if L and L.active then left, bottom, w, h = L:BoxOf("drawer-" .. q) end
+    local height = UIParent:GetHeight()
+    if not left then
+        w, h = UIParent:GetWidth() / 5, height / 2
+        bottom = q:find("top", 1, true) and height / 2 or 0
+    end
+    return height - (bottom + h), w / 2 * DRAWER_COLUMNS, h
 end
 
 ---------------------------------------------------------------------
@@ -60,14 +98,15 @@ end
 ---------------------------------------------------------------------
 local pinHolders = {} -- [tab id] = the frame a pinned tab's window sits in
 
--- How far in from the screen edge the pinned tabs reach on a side: one drawer width for each tab that is pinned and shown.
-local function PinnedWidth(side)
-    local list = Drawers.db and Drawers.db.pins and Drawers.db.pins[side]
+-- How far in from the screen edge the pinned tabs reach in a quadrant: one drawer width for each tab that is pinned and shown.
+local function PinnedWidth(q)
+    local list = Drawers.db and Drawers.db.pins and Drawers.db.pins[q]
+    local d = drawers[q]
     local count = 0
     for _, id in ipairs(list or {}) do
         if pinHolders[id] and pinHolders[id]:IsShown() then count = count + 1 end
     end
-    return count * Drawers.WIDTH
+    return count * (d and d.width or 0)
 end
 
 ---------------------------------------------------------------------
@@ -77,16 +116,14 @@ local function ApplyPosition(d)
     local holder = d.holder
     local p = d.progress
     local eased = p * p * (3 - 2 * p)
-    local hidden = (1 - eased) * holder:GetWidth()
-    local base = PinnedWidth(d.side) -- the ordinary drawer sits inside the pinned ones
+    local hidden = (1 - eased) * d.width
+    local base = PinnedWidth(d.q) -- the ordinary drawer sits inside the pinned ones
     holder:ClearAllPoints()
-    -- Both top and bottom corners are anchored, so the drawer runs the full height of the screen.
+    -- The drawer keeps the size of its reserved cells and slides out sideways from the screen edge.
     if d.side == "left" then
-        holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", base - hidden, 0)
-        holder:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", base - hidden, 0)
+        holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", base - hidden, -d.top)
     else
-        holder:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", hidden - base, 0)
-        holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", hidden - base, 0)
+        holder:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", hidden - base, -d.top)
     end
 end
 
@@ -96,7 +133,7 @@ local function HideContent(d)
 end
 
 local function Save(d)
-    if Drawers.db then Drawers.db.sides[d.side] = { active = d.active, open = d.target == 1 } end
+    if Drawers.db then Drawers.db.sides[d.q] = { active = d.active, open = d.target == 1 } end
 end
 
 -- A tab can hold protected buttons (the Inventory item buttons), and then the game does not let addon code move or re-anchor
@@ -113,7 +150,7 @@ end
 -- and the window it replaces are all free of protected frames (the Inventory item buttons make theirs protected).
 local function CanMove(tab)
     if not InCombatLockdown() then return true end
-    local d = drawers[SideOf(tab)]
+    local d = drawers[QuadrantOf(tab)]
     if not d or Protected(d.holder) or Protected(tab.frame) then return false end
     local old = d.active and byId[d.active]
     return not (old and Protected(old.frame))
@@ -184,7 +221,7 @@ local function MakeButton(d, tab)
         end
     end)
     button:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, SideOf(tab) == "left" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+        GameTooltip:SetOwner(self, SideOfQuadrant(QuadrantOf(tab)) == "left" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:AddLine(tab.title or tab.id, 1, 0.82, 0)
         if Drawers:IsPinned(tab.id) then
             GameTooltip:AddLine("Pinned: it stays open", 0.55, 1, 0.55)
@@ -211,7 +248,7 @@ local function MakeButton(d, tab)
     pinHighlight:SetColorTexture(1, 1, 1, 0.15)
     pin:SetScript("OnClick", function() Drawers:SetPinned(tab.id, not Drawers:IsPinned(tab.id)) end)
     pin:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, SideOf(tab) == "left" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+        GameTooltip:SetOwner(self, SideOfQuadrant(QuadrantOf(tab)) == "left" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
         GameTooltip:AddLine(Drawers:IsPinned(tab.id) and "Unpin" or "Pin", 1, 0.82, 0)
         GameTooltip:AddLine(Drawers:IsPinned(tab.id) and "Closes this tab's window." or "Keeps this tab open, stacked inwards in the order pinned.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
@@ -221,16 +258,16 @@ local function MakeButton(d, tab)
     return button
 end
 
--- Puts every tab button of this side in its place along the drawer's inner edge, and marks the open one.
+-- Puts every tab button of this drawer in its place along the drawer's inner edge, and marks the open one.
 local function Layout(d)
     local index = 0
     for _, tab in ipairs(tabs) do
-        if SideOf(tab) == d.side then
+        if QuadrantOf(tab) == d.q then
             if not tab.button then tab.button = MakeButton(d, tab) end
             local button = tab.button
             button:SetParent(d.holder)
             button:ClearAllPoints()
-            local y = -(TAB_TOP + index * (TAB_HEIGHT + TAB_GAP))
+            local y = -((d.q:find("top", 1, true) and TAB_TOP or TAB_TOP_BOTTOM) + index * (TAB_HEIGHT + TAB_GAP))
             if d.side == "left" then
                 button:SetPoint("TOPLEFT", d.holder, "TOPRIGHT", 0, y)
             else
@@ -291,15 +328,17 @@ local function Select(d, tab)
     return true
 end
 
-local function MakeDrawer(side)
-    local holder = CreateFrame("Frame", "GGGUIManagerDrawer" .. (side == "left" and "Left" or "Right"), UIParent)
+local function MakeDrawer(q)
+    local holder = CreateFrame("Frame", "GGGUIManagerDrawer" .. QUADRANT_FRAME[q], UIParent)
     -- The fullscreen layer is above everything the game and the rest of this addon draw on the usual layers (low to
     -- dialog), so nothing shows through the drawer. Only the game's fullscreen dialogs and tooltips are above it.
     holder:SetFrameStrata("FULLSCREEN")
-    holder:SetWidth(Drawers.WIDTH)
-    local d = { side = side, holder = holder, progress = 0, target = 0 }
+    local top, width, height = Geometry(q)
+    holder:SetSize(width, height)
+    local d = { q = q, side = SideOfQuadrant(q), holder = holder, progress = 0, target = 0, top = top, width = width,
+        height = height }
     holder.drawer = d
-    drawers[side] = d
+    drawers[q] = d
     ApplyPosition(d)
     return d
 end
@@ -311,9 +350,9 @@ function Restore(tab)
         ns:AfterCombat(Restore, tab)
         return
     end
-    local side = SideOf(tab)
-    local d = drawers[side]
-    local saved = Drawers.db.sides[side]
+    local q = QuadrantOf(tab)
+    local d = drawers[q]
+    local saved = Drawers.db.sides[q]
     if d and saved and saved.open and saved.active == tab.id and d.progress == 0 and d.target == 0 then
         if Select(d, tab) then
             d.progress, d.target = 1, 1
@@ -326,29 +365,27 @@ end
 ---------------------------------------------------------------------
 -- Pinning
 ---------------------------------------------------------------------
--- Puts the pinned drawers of a side in their places, first pinned against the screen edge and each next one inside it.
-local function PlacePins(side)
+-- Puts the pinned drawers of a quadrant in their places, first pinned against the screen edge and each next one inside it.
+local function PlacePins(q)
+    local d = drawers[q]
+    if not d then return end
     local index = 0
-    for _, id in ipairs(Drawers.db.pins[side]) do
+    for _, id in ipairs(Drawers.db.pins[q]) do
         local holder = pinHolders[id]
         if holder and holder:IsShown() then
             holder:ClearAllPoints()
-            local x = index * Drawers.WIDTH
-            if side == "left" then
-                holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, 0)
-                holder:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, 0)
+            holder:SetSize(d.width, d.height)
+            local x = index * d.width
+            if d.side == "left" then
+                holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, -d.top)
             else
-                holder:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -x, 0)
-                holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -x, 0)
+                holder:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -x, -d.top)
             end
             index = index + 1
         end
     end
-    local d = drawers[side]
-    if d then
-        ApplyPosition(d)
-        Layout(d)
-    end
+    ApplyPosition(d)
+    Layout(d)
 end
 
 -- Puts a tab's window into its own pinned drawer and shows it. Out of combat only.
@@ -359,7 +396,6 @@ local function ShowPinned(tab)
     if not holder then
         holder = CreateFrame("Frame", "GGGUIManagerPin" .. tab.id, UIParent)
         holder:SetFrameStrata("FULLSCREEN")
-        holder:SetWidth(Drawers.WIDTH)
         pinHolders[tab.id] = holder
     end
     frame:SetParent(holder)
@@ -393,8 +429,8 @@ function Drawers:SetPinned(id, value)
         ns:AfterCombat(function() Drawers:SetPinned(id, value) end)
         return true
     end
-    local side = SideOf(tab)
-    local d = drawers[side]
+    local q = QuadrantOf(tab)
+    local d = drawers[q]
     if value then
         if d.active == id then
             -- It was open in the ordinary drawer: that drawer closes, and the window moves to its pinned place.
@@ -404,7 +440,7 @@ function Drawers:SetPinned(id, value)
             Save(d)
         end
         if not ShowPinned(tab) then return false end
-        table.insert(self.db.pins[side], id)
+        table.insert(self.db.pins[q], id)
     else
         for _, list in pairs(self.db.pins) do
             for index = #list, 1, -1 do
@@ -414,7 +450,7 @@ function Drawers:SetPinned(id, value)
         if pinHolders[id] then pinHolders[id]:Hide() end
         if tab.frame then tab.frame:Hide() end
     end
-    PlacePins(side)
+    PlacePins(q)
     return true
 end
 
@@ -425,10 +461,10 @@ local function RestorePin(tab)
         ns:AfterCombat(RestorePin, tab)
         return
     end
-    for side, list in pairs(Drawers.db.pins) do
+    for q, list in pairs(Drawers.db.pins) do
         for _, id in ipairs(list) do
             if id == tab.id and not (pinHolders[id] and pinHolders[id]:IsShown()) then
-                if ShowPinned(tab) then PlacePins(side) end
+                if ShowPinned(tab) then PlacePins(q) end
             end
         end
     end
@@ -445,9 +481,17 @@ function Drawers:Register(def)
     tabs[#tabs + 1] = def
     byId[def.id] = def
     if self.active then
-        Layout(drawers[SideOf(def)])
+        Layout(drawers[QuadrantOf(def)])
         Restore(def)
         RestorePin(def)
+        Drawers:RecordTab(def)
+    end
+end
+
+-- Tells the Layout service which drawer a tab is in, for /ggg layout list.
+function Drawers:RecordTab(tab)
+    if ns.Layout and ns.Layout.active then
+        pcall(ns.Layout.Tab, ns.Layout, "Drawers", tab.id, QUADRANT_TITLE[QuadrantOf(tab)])
     end
 end
 
@@ -491,7 +535,7 @@ function Drawers:ToggleTab(id)
         return true
     end
     if self:IsPinned(id) then return true end -- a pinned tab stays open
-    local d = drawers[SideOf(tab)]
+    local d = drawers[QuadrantOf(tab)]
     if d.active == id and d.target == 1 then
         Slide(d, 0)
     elseif Select(d, tab) then
@@ -507,7 +551,7 @@ function Drawers:IsTabOpen(id)
     local tab = byId[id]
     if not (self.active and tab) then return false end
     if self:IsPinned(id) then return true end
-    local d = drawers[SideOf(tab)]
+    local d = drawers[QuadrantOf(tab)]
     return d ~= nil and d.active == id and d.target == 1
 end
 
@@ -536,12 +580,12 @@ function Drawers:CloseTab(id)
     return false
 end
 
-function Drawers:ToggleSide(side)
-    local d = drawers[side]
+function Drawers:ToggleDrawer(q)
+    local d = drawers[q]
     if not d then return false end
     if InCombatLockdown() then
         WaitForCombat()
-        ns:AfterCombat(function() Drawers:ToggleSide(side) end)
+        ns:AfterCombat(function() Drawers:ToggleDrawer(q) end)
         return true
     end
     if d.target == 1 then
@@ -551,24 +595,24 @@ function Drawers:ToggleSide(side)
         return true
     end
     local tab = d.active and byId[d.active]
-    if not (tab and SideOf(tab) == side) then
+    if not (tab and QuadrantOf(tab) == q) then
         tab = nil
         for _, candidate in ipairs(tabs) do
-            if SideOf(candidate) == side then tab = candidate break end
+            if QuadrantOf(candidate) == q then tab = candidate break end
         end
     end
     if not tab then return false end
     return self:ToggleTab(tab.id)
 end
 
-function Drawers:Move(id, side)
+function Drawers:Move(id, q)
     local tab = byId[id]
     if not tab then return false, "unknown" end
-    if side ~= "left" and side ~= "right" then return false, "side" end
+    if not QUADRANT_CELLS[q] then return false, "quadrant" end
     if InCombatLockdown() then return false, "combat" end
     if self:IsPinned(id) then self:SetPinned(id, false) end
-    local from = drawers[SideOf(tab)]
-    self.db.assign[id] = side
+    local from = drawers[QuadrantOf(tab)]
+    self.db.assign[id] = q
     if from and from.active == id then
         -- The drawer it was in closes at once, so the window is free to go into the other one.
         from.holder:SetScript("OnUpdate", nil)
@@ -579,19 +623,20 @@ function Drawers:Move(id, side)
         Save(from)
     end
     if from then Layout(from) end
-    local to = drawers[side]
+    local to = drawers[q]
     if to then Layout(to) end
+    self:RecordTab(tab)
     return true
 end
 
--- The tabs as { id, title, side, open } for the settings window and the list command.
+-- The tabs as { id, title, quadrant, side, pinned, open } for the settings window and the list command.
 function Drawers:List()
     local list = {}
     for _, tab in ipairs(tabs) do
-        local side = SideOf(tab)
-        local d = drawers[side]
+        local q = QuadrantOf(tab)
+        local d = drawers[q]
         list[#list + 1] = {
-            id = tab.id, title = tab.title or tab.id, side = side, pinned = self:IsPinned(tab.id),
+            id = tab.id, title = tab.title or tab.id, quadrant = q, side = SideOfQuadrant(q), pinned = self:IsPinned(tab.id),
             open = self:IsPinned(tab.id) or (d ~= nil and d.active == tab.id and d.target == 1),
         }
     end
@@ -602,11 +647,15 @@ end
 -- Module functions
 ---------------------------------------------------------------------
 function Drawers:Init(settings)
-    for key, value in pairs(defaults) do
+    for key in pairs(defaults) do
         if settings[key] == nil then settings[key] = {} end
     end
-    settings.pins.left = settings.pins.left or {}
-    settings.pins.right = settings.pins.right or {}
+    if settings.version ~= SAVED_VERSION then
+        -- The drawers used to be one on each side, saved as left and right. The tabs go to their quadrant's drawer.
+        settings.assign, settings.sides, settings.pins = {}, {}, {}
+        settings.version = SAVED_VERSION
+    end
+    for _, q in ipairs(QUADRANTS) do settings.pins[q] = settings.pins[q] or {} end
     self.db = settings
     return true
 end
@@ -614,15 +663,21 @@ end
 function Drawers:Enable()
     if self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            -- One drawer for each quadrant: two columns wide and five rows tall (D-074).
+            for _, q in ipairs(QUADRANTS) do
+                L:Reserve({ owner = "Drawers", id = "drawer-" .. q, cells = QUADRANT_CELLS[q] })
+            end
+        end, ns.Layout)
+    end
     local ok, err = pcall(function()
-        MakeDrawer("left")
-        MakeDrawer("right")
-        for _, tab in ipairs(tabs) do SideOf(tab) end
-        Layout(drawers.left)
-        Layout(drawers.right)
+        for _, q in ipairs(QUADRANTS) do MakeDrawer(q) end
+        for _, q in ipairs(QUADRANTS) do Layout(drawers[q]) end
         for _, tab in ipairs(tabs) do
             Restore(tab)
             RestorePin(tab)
+            Drawers:RecordTab(tab)
         end
     end)
     if not ok then
@@ -645,8 +700,14 @@ ns:RegisterCommand("drawers", function(rest)
         return
     end
     local word, arg1, arg2 = (rest or ""):lower():match("^%s*(%S*)%s*(%S*)%s*(%S*)")
-    if word == "left" or word == "right" then
-        if not Drawers:ToggleSide(word) then print(ns.PREFIX .. ("the %s drawer has no tabs."):format(word)) end
+    -- A quadrant is written "top left" or "top-left".
+    local function Quadrant(a, b)
+        if QUADRANT_CELLS[a] then return a end
+        if (a == "top" or a == "bottom") and (b == "left" or b == "right") then return a .. "-" .. b end
+    end
+    local q = Quadrant(word, arg1)
+    if q then
+        if not Drawers:ToggleDrawer(q) then print(ns.PREFIX .. ("the %s drawer has no tabs."):format(QUADRANT_TITLE[q])) end
     elseif word == "open" and arg1 ~= "" then
         if not Drawers:ToggleTab(arg1) then print(ns.PREFIX .. ("no drawer tab called %s."):format(arg1)) end
     elseif word == "pin" and arg1 ~= "" then
@@ -657,24 +718,28 @@ ns:RegisterCommand("drawers", function(rest)
             print(ns.PREFIX .. (Drawers:IsPinned(arg1) and ("%s is pinned."):format(arg1) or ("%s is unpinned."):format(arg1)))
         end
     elseif word == "move" and arg1 ~= "" then
-        local ok, why = Drawers:Move(arg1, arg2)
+        local first, second = (rest or ""):lower():match("^%s*%S+%s+%S+%s+(%S+)%s*(%S*)")
+        local target = Quadrant(first or "", second or "")
+        local ok, why = Drawers:Move(arg1, target)
         if ok then
-            print(ns.PREFIX .. ("moved %s to the %s drawer."):format(arg1, arg2))
+            print(ns.PREFIX .. ("moved %s to the %s drawer."):format(arg1, QUADRANT_TITLE[target]))
         elseif why == "unknown" then
             print(ns.PREFIX .. ("no drawer tab called %s."):format(arg1))
+        elseif why == "combat" then
+            print(ns.PREFIX .. "a tab can't be moved in combat.")
         else
-            print(ns.PREFIX .. "usage: /ggg drawers move <tab> left|right")
+            print(ns.PREFIX .. "usage: /ggg drawers move <tab> top left|top right|bottom left|bottom right")
         end
     else
         local list = Drawers:List()
         print(ns.PREFIX .. ("%d drawer tabs:"):format(#list))
         for _, info in ipairs(list) do
-            print(("  %s (%s) on the %s%s%s"):format(info.id, info.title, info.side, info.pinned and ", pinned" or "",
-                (info.open and not info.pinned) and ", open" or ""))
+            print(("  %s (%s) in the %s drawer%s%s"):format(info.id, info.title, QUADRANT_TITLE[info.quadrant],
+                info.pinned and ", pinned" or "", (info.open and not info.pinned) and ", open" or ""))
         end
-        print("  /ggg drawers left|right   open or close that drawer")
+        print("  /ggg drawers top left|top right|bottom left|bottom right   open or close that drawer")
         print("  /ggg drawers open <tab>   open or close a tab")
-        print("  /ggg drawers move <tab> left|right")
+        print("  /ggg drawers move <tab> <quadrant>   such as top left")
         print("  /ggg drawers pin <tab>   pin a tab open, or unpin it (the P beside a tab button does the same)")
     end
-end, "left and right drawers with tabs (/ggg drawers help)")
+end, "four drawers, one per quadrant, with tabs (/ggg drawers help)")

@@ -118,6 +118,11 @@ end
 function Track:Enable()
     if self.active then return end
     self.active = true
+    if ns.Layout and ns.Layout.active then
+        pcall(function(L)
+            L:AlertUser("Track", "track-bars")
+        end, ns.Layout)
+    end
     local ok, err = pcall(function()
         self.Bars:Init()
         self.Scanner:Start()
@@ -128,7 +133,7 @@ function Track:Enable()
     if ns.Drawers then
         local window = self.Window
         ns.Drawers:Register({
-            id = "track", title = "Tracking", icon = "Interface\\Icons\\Ability_Tracking", side = "right",
+            id = "track", title = "Tracking", icon = "Interface\\Icons\\Ability_Tracking", quadrant = "bottom-right",
             build = function() return window:GetFrame() end,
             dock = function(frame) window:Dock(frame) end,
         })

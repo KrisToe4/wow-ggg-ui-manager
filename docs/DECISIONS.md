@@ -472,3 +472,70 @@ The Track alert bar for a monster used to stay quiet for 90 seconds after the ba
 
 Test status (2026-12-03): NOT TESTED.
 
+## D-073 The screen is a 10 by 10 grid and modules reserve cells
+
+The rebuild of the layout starts with a Layout service, and modules move into it one at a time afterwards. The rules come from the human (2026-12-02 and 2026-12-03): the screen is 10 columns by 10 rows, with cells named by column and row counted away from the middle with no zero. The 16 centre cells (-2,-2 to 2,2) hold nothing permanent, only messages that can be dismissed. The 20 cells around them (out to -3,-3 and 3,3) are tier 1, for what is needed at all times such as party frames, and a permanent component covers at most 25 percent of the world in each cell. The two outer columns on each side belong to the drawers, the full height, so a top and a bottom drawer meet and a full height drawer is a matching pair. The 6 remaining cells of each quadrant are free. Tier 1 components may also use free cells, the fewer the better.
+
+Modules reserve cells for each component when they start, in load order. A reservation is any shape of whole cells that touch along their sides, a component can leave part of its cells empty, and no other component can use them. When the cells asked for are taken, in the centre, or in the drawer columns (held by Drawers), the reservation slides to the nearest free cells of the same shape and says so. Chosen by the human over refusing. Defaults live in the modules, and a saved override per component (`/ggg layout set`) replaces them, with no drag editor. The 25 percent rule is reported and not enforced. Positions follow the grid in screen units, so the cells scale with the screen.
+
+This step adds the service, the overlay and a survey only. The survey measures whole frames of the known components against the grid, so what it reports is an upper limit. One known mismatch: a drawer is 380 pixels wide and its two columns are 510 pixels on a 2550 pixel screen. The moves are for later steps.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-074 The agreed layout is entered as reservations
+
+The human and I worked out where each part goes (2026-12-03). The modules now reserve those cells when they start, and the frames stay where they are until later steps move them.
+
+Drawers. One drawer per quadrant, 2 columns wide and 5 rows tall: top left (-5,5 to -4,1), bottom left (-5,-1 to -4,-5), top right (4,5 to 5,1) and bottom right (4,-1 to 5,-5). The tabs belong in these drawers: Battle Report top left, Chat bottom left, Objectives top right, and Inventory, Tracking and Pets bottom right. This replaces the two full height drawers, and Layout no longer reserves the drawer cells itself. A drawer that holds only Battle Report can always open in combat, because nothing in it is protected.
+
+Cluster. Player in -1,-4 to -1,-5 with the Hunter widgets drawn inside it as a class part. Pet in 1,-4 to 1,-5. Action bars 1 and 2 in -2,-5 and bars 3 and 4 in 2,-5, each bar 4 columns by 3 rows of 28 pixel buttons (24 buttons share one 255 by 108 pixel cell). Target and target of target in -2,-4, and focus and focus target in 2,-4. The Cluster parts are not marked Tier 1, because the human put them in the free cells of the bottom quadrants on purpose.
+
+Party. Four round frames, one each in -3,-2, -2,-3, 2,-3 and 3,-2. The whole U of nine cells (-3,-2, the row -3,-3 to 3,-3, and 3,-2) is reserved, and the other five cells are held for later use. A frame is about 60 by 85 pixels, near a fifth of a cell, so it keeps under the 25 percent rule.
+
+Alerts. The cells -1,2 and 1,2 are the notification area, and may sit in the centre because alerts are temporary. Tracking bars, FriendOrFoe notices, the aggro alert and the dead zone warning all show there. The first alert takes the left cell, the second the right cell, the third the left cell again and pushes the first one down a row, and so on without a limit on rows. An alert that has been pushed down fades out after at most 30 seconds.
+
+Exceptions. Components that open on demand (the combined bag window and its lists, Config, the chat editor and copy window, the zone quests dialog, the dislike dialog) and the Hunter nameplate bar, which follows the target, are not held to the cell rules. Camp is part of the Inventory tab and needs no cell.
+
+What this step does. Modules record these in the Layout service, and `/ggg layout list` shows them. Moving the frames into the cells, the four drawers, the alert stack and the smaller action bars are separate steps. Two things to settle then: a drawer is 380 pixels wide and its two columns are 510, and the Battle Report and Objectives tabs may be taller than a 540 pixel quadrant drawer.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-075 The Cluster is placed from its reserved cells
+
+The Cluster used to be one block at the bottom centre. Now it reserves its six cells in Init, before its parts are built, and every area takes its rectangle from the cell it was given. The container became the whole screen, so each part still places itself with an offset from the container's top left, and the Hunter widgets, which place themselves from the player and pet areas, needed no changes.
+
+The action bars are 12 buttons each, and two bars share one cell. They are 4 columns by 3 rows now, and the button size is the largest that fits the cell width (28 pixels on a 2550 pixel screen), so another resolution gets another size. The player and pet areas have 24 more pixels of height than before, so the Hunter widgets have room to spare. The target frames take 64 pixels of the 108 pixel cell, two to a cell, along the bottom next to the bars.
+
+Two things were kept so nothing else broke. The old block layout is still used when the Layout module is off. The Party frames still place themselves from the old target strip, which is recreated at its old size and place for them, until their own step moves them into the cells.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-076 Four drawers, one per quadrant
+
+The Drawers module now makes four drawers, one for each quadrant, each reserving two columns and five rows in the Layout service. The drawer itself is one and a half columns wide and five rows tall, 382 by 540 pixels on a 2550 by 1080 screen, which is close to the old 380 pixel width, and the half column beside it stays empty. The windows fit whatever size they are given. A drawer slides out sideways from its screen edge, and it has its own open tab, its own pins and its own saved state.
+
+A tab registers with a `quadrant` (top-left, top-right, bottom-left or bottom-right). Battle Report is top left, Chat bottom left, Objectives top right, and Inventory, Tracking and Pets bottom right. A tab that only gives `side` goes to the top drawer of that side. The player can move a tab with `/ggg drawers move <tab> <quadrant>`, and the settings panel moves it to the next quadrant in turn.
+
+The tab buttons stay on the drawer's inner edge. In a top drawer they start 240 pixels below the top of the screen, clear of the minimap and the buffs. In a bottom drawer they start 8 pixels below the top of the drawer. A pinned tab stacks inward inside its own quadrant.
+
+The old saved sides, pins and moves are dropped once, because they were keyed by left and right. A tab that wants a full height drawer, by matching a top and a bottom drawer, is not part of this step.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-077 The party frames sit in their cells
+
+Party member 1 is in -3,-2, member 2 in -2,-3, member 3 in 2,-3 and member 4 in 3,-2. Each member is the round frame of 60 pixels with its name below and up to three debuff icons above, about 90 pixels tall, and it is centred in its 255 by 108 pixel cell, so a frame covers about a fifth of a cell. The module reserves the whole U of nine cells in Init, before the frames are built, and the five cells without a frame are held for later use.
+
+The curved arc and the old target strip that the Cluster kept for it (D-075) are gone from the layout. They are still used when the Layout module is off. A saved override for the `party` reservation changes the reserved cells but not the cell of each frame, which is fixed in the code for now.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-078 Alerts show in a stack in the notification area
+
+The tracking bars, the friend or foe notice bars, the aggro warning and the dead zone warning no longer have places of their own. They all show in the notification area of the layout, the cells -1,2 and 1,2, in a stack that grows downward into the centre, which allows temporary messages (D-074). The Alerts service in `Modules/Layout/Alerts.lua` places them. There are two columns, one for each cell. The first alert takes the left column, the second the right, the third the left again and pushes the first one down a row, and so on without a limit on rows. An alert that has been pushed down lasts at most 30 seconds more. One that was never pushed stays until its owner removes it.
+
+The bars are 247 pixels wide now, the width of a column, where they were 330. The tracking bars and the notice bars have protected click buttons, which the game won't let addon code move in combat. So a bar that arrives in combat always waits for the end of combat (before, a bar whose macro was already right could show), and in combat nothing is pushed down in a column that holds a bar. A new alert goes below it, and the stack settles when combat ends. The bars can no longer be dragged and the dead zone box can no longer be moved, because the stack decides where they go.
+
+The dead zone warning shows when you enter the dead zone. If it was pushed down and ran out while you are still in it, it comes back the next time you enter it.
+
+Test status (2026-12-03): NOT TESTED.

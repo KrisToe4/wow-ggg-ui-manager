@@ -1,11 +1,12 @@
 local addonName, ns = ...
 
--- Party: your group members as round portraits on a curved arc (a bowl shape) just above the target of target
--- and focus frames of the Cluster, close to where the eyes are. The members themselves are in Member.lua. This
--- file holds the module, the arc layout and the commands.
+-- Party: your group members as round portraits, one in each of four cells of the layout grid: -3,-2, -2,-3, 2,-3 and
+-- 3,-2 (D-074, D-077). The members themselves are in Member.lua. This file holds the module, the placement and the
+-- commands. The module reserves the whole U of nine cells, and the other five are kept for later.
 --
--- Party members 1 to 4 run left to right along the arc. The bowl is open at the top. Its lowest part is over the
--- target of target and focus frames, and the two outer members sit higher on each side.
+-- When the Layout module is off the members sit on a curved arc (a bowl shape) just above the target of target and
+-- focus frames of the Cluster's old block layout: members 1 to 4 run left to right, the bowl is open at the top, its
+-- lowest part is over the target of target and focus frames, and the two outer members sit higher on each side.
 --
 -- /ggg party           what the module shows and the commands
 -- /ggg party preview   show four sample members to see the layout when you are not in a group
@@ -41,14 +42,44 @@ local function MemberCentre(index, targetsRect)
     return x, y
 end
 
+-- The cell of each member, left to right, and the cells the module reserves.
+local MEMBER_CELLS = { "-3,-2", "-2,-3", "2,-3", "3,-2" }
+local RESERVED_CELLS = "-3,-2 -3,-3:3,-3 3,-2"
+-- A member is the round portrait with its name below (13 pixels) and up to three debuff icons above (18 pixels).
+local ABOVE, BELOW = 18, 13
+
+local function ReserveCells()
+    local L = ns.Layout
+    if not (L and L.active) then return end
+    pcall(L.Reserve, L, { owner = "Party", id = "party", cells = RESERVED_CELLS, tier1 = true, coverage = 0.2,
+        note = "four frames of about 60 by 90 pixels, one cell each" })
+end
+
+-- Where the portrait of a member goes in its cell, as an offset from the top left of the screen (the Cluster container
+-- is the screen when its areas come from the layout): the portrait with its name and debuff icons is centred in the cell.
+local function CellCentre(index)
+    local L = ns.Layout
+    if not (L and L.active and L:Get("party") and ns.Cluster and ns.Cluster.fromLayout) then return nil end
+    local cells = L.Parse(MEMBER_CELLS[index])
+    if not cells then return nil end
+    local left, bottom, w, h = L:Box(cells)
+    local top = UIParent:GetHeight() - (bottom + h)
+    local used = ABOVE + Party.SIZE + BELOW
+    return left + w / 2, top + (h - used) / 2 + ABOVE + Party.SIZE / 2
+end
+
 local function Build(container, areas)
     if Party.built then return end
     Party.built = true
-    local targets = areas.targets
     for index = 1, #Party.ANGLES do
         local member = Party.CreateMember(container, "party" .. index)
-        local x, y = MemberCentre(index, targets)
-        member:SetPoint("CENTER", container, "TOPLEFT", x, y)
+        local cx, cy = CellCentre(index)
+        if cx then
+            member:SetPoint("CENTER", container, "TOPLEFT", cx, -cy)
+        else
+            local x, y = MemberCentre(index, areas.targets)
+            member:SetPoint("CENTER", container, "TOPLEFT", x, y)
+        end
         Party.members[index] = member
     end
 end
@@ -58,6 +89,7 @@ end
 ---------------------------------------------------------------------
 function Party:Init(settings)
     self.settings = settings
+    ReserveCells() -- before the members are built, which happens below once the Cluster is built
     if ns.Cluster then
         ns.Cluster:OnBuilt(function(container, areas)
             local ok, err = pcall(Build, container, areas)
@@ -108,7 +140,7 @@ ns:RegisterCommand("party", function(rest)
         SetPreview(not Party.previewing)
         return
     end
-    print(ns.PREFIX .. "party members on a curved arc above the target of target and focus frames")
+    print(ns.PREFIX .. "party members, one in each of the cells -3,-2, -2,-3, 2,-3 and 3,-2")
     print(("  module is %s, %d members built"):format(Party.active and "on" or "off", #Party.members))
     print("  /ggg party preview   show four sample members to see the layout, again to turn it off")
-end, "preview (the round party arc)")
+end, "preview (the round party frames)")

@@ -10,18 +10,17 @@ local FOE = ns.FriendOrFoe
 -- Secure-frame notes: the click buttons are protected, so they are never shown, hidden or re-pointed in combat. Each
 -- bar is a plain wrapper frame that holds a protected button as a child, and the button stays shown, so hiding the bar
 -- hides it. A frame that a protected frame is anchored to becomes protected too (the game then blocks Show and Hide in
--- combat), so each button is anchored to the screen and never to its bar. That means the buttons are laid out by
--- number from the saved position, and dragging the bars is done here and not by the game. The macro text is only
--- written out of combat. An alert that needs a macro and arrives in combat is queued, and appears when combat ends.
--- Alerts that need no macro show at once.
+-- combat), so each button is anchored to the screen and never to its bar. The alert stack of the layout (Layout/Alerts.lua)
+-- places the bars and, out of combat, the buttons (PlaceClick). The macro text is only written out of combat. An alert
+-- arriving in combat is queued, and appears when combat ends.
 --
--- Right-click a bar or click its x to dismiss it. Shift + drag a bar to move them. /foe alerts lists the switches.
+-- Right-click a bar or click its x to dismiss it. /foe alerts lists the switches.
 
 local Notices = {}
 FOE.Notices = Notices
 
-local MAX_BARS, BAR_W, BAR_H, BAR_GAP = 3, 330, 54, 4
-local DEFAULT_X, DEFAULT_Y = 0, -60 -- from the top centre of the screen
+local MAX_BARS, BAR_H, BAR_GAP = 3, 54, 4
+local BAR_W = 330 -- the width of a column of the alert stack, set when the bars are made
 local DISMISS_COOLDOWN = 90 -- seconds a foe stays quiet after a bar was dismissed or ran out
 local DEFAULT_DURATION = 30
 
@@ -43,7 +42,6 @@ local container
 local cooldown = {} -- [key] = GetTime() until which no new bar is raised for that foe
 local pending = {} -- alerts that need a macro and arrived in combat: [key] = alert
 local previewing = false
-local drag -- while the bars are being dragged: where the cursor and the bars started
 
 ---------------------------------------------------------------------
 -- Settings
@@ -137,36 +135,26 @@ end
 local function ReleaseBar(bar, cool)
     if bar.key and cool and cool > 0 then cooldown[bar.key] = GetTime() + cool end
     bar.alert, bar.key, bar.expires = nil, nil, nil
+    if bar.entry then
+        local entry = bar.entry
+        bar.entry = nil
+        ns.Alerts:Remove(entry)
+    end
     bar:Hide()
 end
 
--- The bars' offset from the top centre of the screen.
-local function Offsets()
-    local point = FOE.db and FOE.db.noticePoint
-    return (point and point[1]) or DEFAULT_X, (point and point[2]) or DEFAULT_Y
-end
-
--- Puts each protected click button over its bar, anchored to the screen. Out of combat only.
-local function LayoutClicks()
-    if InCombatLockdown() then
-        Notices.layoutPending = true
-        return
-    end
-    Notices.layoutPending = false
-    local x, y = Offsets()
-    for index, bar in ipairs(bars) do
-        local top = y - (index - 1) * (BAR_H + BAR_GAP)
-        bar.click:ClearAllPoints()
-        bar.click:SetPoint("TOPLEFT", UIParent, "TOP", x - BAR_W / 2 + 2, top - 2)
-        bar.click:SetPoint("BOTTOMRIGHT", UIParent, "TOP", x + BAR_W / 2 - 26, top - BAR_H + 2)
-    end
+-- Puts the protected click button over its bar at the top left (x, y) the alert stack gave it, anchored to the screen.
+-- Out of combat only: the stack calls this only then.
+local function PlaceClick(bar, x, y)
+    bar.click:ClearAllPoints()
+    bar.click:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x + 2, -(y + 2))
+    bar.click:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", x + BAR_W - 26, -(y + BAR_H - 2))
 end
 
 local function CreateBar(index)
     local bar = CreateFrame("Frame", "GGGFriendOrFoeNoticeBar" .. index, container,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     bar:SetSize(BAR_W, BAR_H)
-    bar:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -(index - 1) * (BAR_H + BAR_GAP))
     bar:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
     bar:SetBackdropColor(0.09, 0.05, 0.05, 0.94)
     bar:SetBackdropBorderColor(1, 0.3, 0.3, 0.95)
@@ -201,20 +189,11 @@ local function CreateBar(index)
 
     -- The protected click button. It stays shown, and the wrapper decides whether it can be seen.
     local click = CreateFrame("Button", "GGGFriendOrFoeNoticeClick" .. index, bar, "SecureActionButtonTemplate")
-    -- No anchor to the bar here, LayoutClicks puts it over the bar.
+    -- No anchor to the bar here, PlaceClick puts it over the bar.
     click:SetFrameLevel(bar:GetFrameLevel() + 2)
     -- Register both down and up and force release-click, otherwise the secure action can silently never fire.
     click:RegisterForClicks("AnyDown", "AnyUp")
     click:SetAttribute("useOnKeyDown", false)
-    click:RegisterForDrag("LeftButton")
-    click:SetScript("OnDragStart", function()
-        if InCombatLockdown() or not IsShiftKeyDown() then return end
-        local cursorX, cursorY = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale()
-        local x, y = Offsets()
-        drag = { cx = cursorX / scale, cy = cursorY / scale, x = x, y = y }
-    end)
-    click:SetScript("OnDragStop", function() drag = nil end)
     click:SetScript("OnEnter", function() bar.hover:Show() end)
     click:SetScript("OnLeave", function() bar.hover:Hide() end)
     click:SetScript("PostClick", function(_, button, down)
@@ -254,14 +233,13 @@ local function FindBar(key)
     end
 end
 
--- A bar to put an alert in. In combat the macro cannot be written, so only a free bar that already holds the right
--- macro will do.
-local function FreeBar(wantedMacro)
-    local combat = InCombatLockdown()
+-- A bar to put an alert in. In combat there is none: the click button can't be written or placed then, so the alert waits
+-- for the end of combat.
+local function FreeBar()
+    if InCombatLockdown() then return nil end
     for _, bar in ipairs(bars) do
-        if not bar.alert and (not combat or bar.macro == wantedMacro) then return bar end
+        if not bar.alert then return bar end
     end
-    if combat then return nil end
     -- All slots busy: recycle the one closest to running out (never a preview bar).
     local oldest
     for _, bar in ipairs(bars) do
@@ -276,6 +254,10 @@ local function FillBar(bar, alert)
     bar.expires = GetTime() + (alert.preview and 86400 or Duration())
     ApplyMacro(bar)
     Paint(bar)
+    -- The bar takes a place in the alert stack (D-078). The click button is placed with it, out of combat.
+    bar.entry = ns.Alerts:Add({ owner = "FriendOrFoe", id = "foe-notice", frame = bar, height = BAR_H, secure = true,
+        place = function(x, y) PlaceClick(bar, x, y) end,
+        onRemove = function() ReleaseBar(bar, DISMISS_COOLDOWN) end })
     bar:Show()
 end
 
@@ -356,17 +338,6 @@ function Notices:FlushPending()
 end
 
 ---------------------------------------------------------------------
--- Position
----------------------------------------------------------------------
-function Notices:ApplyPosition()
-    if not container then return end
-    local x, y = Offsets()
-    container:ClearAllPoints()
-    container:SetPoint("TOP", UIParent, "TOP", x, y)
-    LayoutClicks()
-end
-
----------------------------------------------------------------------
 -- Preview and commands
 ---------------------------------------------------------------------
 local SAMPLES = {
@@ -390,7 +361,7 @@ function Notices:Preview(on)
                 entry = { reason = sample.reason, level = 60, class = "Rogue" } })
         end
     end
-    print(FOE.PREFIX .. (on and "alert bars preview on. Shift + drag to move them. /foe alerts test again turns it off."
+    print(FOE.PREFIX .. (on and "alert bars preview on. /foe alerts test again turns it off."
         or "alert bars preview off."))
 end
 
@@ -418,7 +389,7 @@ function Notices:HandleCommand(rest)
         print(("  %s: %s   (%s)"):format(key, self:IsOn(key) and "on" or "OFF", NOTES[key]))
     end
     print(("  %s alerts <name> on|off   change one. %s alerts test   shows sample bars."):format(cmd, cmd))
-    print("  Click a bar to target the foe, right-click or x to dismiss it, Shift + drag to move.")
+    print("  Click a bar to target the foe, right-click or x to dismiss it.")
 end
 
 ---------------------------------------------------------------------
@@ -427,27 +398,17 @@ end
 function Notices:Init()
     if container then return end
     container = CreateFrame("Frame", "GGGFriendOrFoeNotices", UIParent)
-    container:SetSize(BAR_W, MAX_BARS * (BAR_H + BAR_GAP))
+    BAR_W = ns.Alerts:Width()
+    container:SetSize(1, 1) -- only holds the bars and their timer, the alert stack places them
+    container:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
     container:SetFrameStrata("HIGH")
-    container:SetClampedToScreen(true)
     self.container = container
     for index = 1, MAX_BARS do bars[index] = CreateBar(index) end
     self.bars = bars
-    self:ApplyPosition()
 
     -- The time-left strips and the end of each bar.
     local since = 0
     container:SetScript("OnUpdate", function(_, elapsed)
-        if drag then
-            if InCombatLockdown() then
-                drag = nil
-            else
-                local cursorX, cursorY = GetCursorPosition()
-                local scale = UIParent:GetEffectiveScale()
-                FOE.db.noticePoint = { drag.x + (cursorX / scale - drag.cx), drag.y + (cursorY / scale - drag.cy) }
-                Notices:ApplyPosition()
-            end
-        end
         since = since + elapsed
         if since < 0.1 then return end
         since = 0
@@ -474,7 +435,6 @@ function Notices:Init()
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_REGEN_ENABLED" then
-            if Notices.layoutPending then LayoutClicks() end
             return
         end
         wipe(pending)
