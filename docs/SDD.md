@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.20 (draft) |
-| **Supersedes** | 0.19 |
+| **Version** | 0.21 (draft) |
+| **Supersedes** | 0.20 |
 | **Audience** | LLM-based coding agents and human reviewers |
 | **Platform** | World of Warcraft addon, Lua 5.1, client "WoW Forever" (Interface 16001) |
 | **Addon folder** | `GGGUIManager/` |
@@ -14,7 +14,7 @@
 
 ## Test status of this version
 
-Version 0.20 describes the code as it is, and most of the code from 0.20 is not yet confirmed in the game. Confirmed by the human on 2026-12-03: the Inventory tab icon with the free slot count, the coloured money, the Objectives summary and Ready to turn in list, quest monsters in the Track list, the info panel for rare beasts, the chat Copy button and window, and the drawers in general. Not working: `/ggg layers swap` (LAY-07). Not tested: the game notices in chat, the Zone quests dialog, the info panel for other names, pinning, the minimap shift, the party label (OBJ-06), the pet skills option, the Local and Whispers panels, and the Tradeskill tools. `docs/PROGRESS.md` holds the list step by step and is the place that is kept up to date.
+Version 0.21 describes the code as it is, and part of it is not yet confirmed in the game. Confirmed by the human on 2026-12-03: the Inventory tab icon with the free slot count, the coloured money, the Objectives summary and Ready to turn in list, quest monsters in the Track list, the info panel for rare beasts, the chat Copy button and window and the drawers in general. Not working: `/ggg layers swap` (LAY-07). Not tested: the game notices in chat, the Zone quests dialog, the info panel for other names, pinning, the party label (OBJ-06), the pet skills option, the Local and Whispers panels, the Tradeskill tools, the damage and threat content of the Battle Report in a real fight (MET-02 to MET-05) and the Battle Report opening when combat starts (MET-08) and the bag key in combat (IVT-10). `docs/PROGRESS.md` holds the list step by step and is the place that is kept up to date.
 
 ---
 
@@ -33,6 +33,7 @@ This SDD is applied **one step at a time** (section 10). After every step the hu
 
 | Version | Change | Reason |
 |---|---|---|
+| 0.21 | The Meters module, shown as the Battle Report tab of the left drawer (section 7.17, MET-01 to MET-09). Drawers may move in combat when nothing in the way is protected (INV-14, DRW-05, DRW-09). The bag key opens the combined bag window in combat (IVT-10). The drawer minimap shift was removed (DRW-07). CMD-06 and step 36 updated | The human wanted the game's damage meter and ForeverThreat's basic threat list replaced by one tab, and the bags reachable in combat |
 | 0.20 | Catch-up of work built since 0.19: six new modules, Drawers (section 7.11), Chat (7.12), Objectives (7.13), Pets (7.14), Zoning (7.15) and Inventory (7.16). Track gains areas, a viewing panel and quest monsters from Zoning (TRA-09 to TRA-13). Layers gains the swap command and LAY-06 is replaced (LAY-06, LAY-07). The Camp area leaves the Cluster (CLU-25 superseded, CMP-02) and the experience bar is added to the player frame (CLU-28). The combined bag window is closed by default (BAG-15). A new invariant for protected tabs and drawers (INV-14), a note on generated data (STR-10) and a command note (CMD-06). SCP-10, sections 1.2, 3, 6, 7.10, 8, 12 and steps 27 to 35 updated | The SDD had fallen behind the code again. The human asked for the drawers, the chat panels, the pet database, the objectives tab, the zoning actions and the inventory tab, and for many changes to them. Decisions D-048 to D-067, with a correction to D-055 |
 | 0.19 | Catch-up of work built since 0.18: three new modules, Party (section 7.7), FriendOrFoe (section 7.8) and Track (section 7.9), and a settings window with a minimap button (section 7.10). The Bags module gains the bank memory (BAG-11 to BAG-14) and a corrected BagBuddy import (BAG-04, BAG-10). Cluster action bars and the pet bar can be dragged (CLU-27). Two new invariants from combat and panel errors (INV-12, INV-13) and INV-01 and INV-03 widened. Camp matches campsite items named with a trailing Kit (CMP-06). SCP-08, SCP-09, SCP-25, CLU-03, CLU-10, CLU-16, CLU-17, sections 1.2, 1.4, 3, 6, 8, 12, 13 and steps 21 to 26 updated | The SDD had fallen behind the code again. The human asked for the party arc, the FriendBook conversion and rename, tracking, a settings window and the bank memory. Decisions D-038 to D-047, with corrections to D-037, D-043, D-044 and D-045 |
 | 0.18 | Catch-up of work built since 0.16: sixth module Layers, a probe (section 7.6, step 20). Player area rework (step 19): player cast bar (CLU-26), essential cooldowns row (HUN-18), ammo block beside Feign Death (HUN-11), range bar and shot glow only on the nameplate (HUN-12, HUN-17, HUN-19), Hunter button rows narrower (HUN-15), CLU-19 height. Camp toy button (CMP-13, CMP-14) | The SDD had fallen behind the code. HUN-17 and HUN-18 were referred to but never written. Decisions D-031 to D-036 |
@@ -134,7 +135,7 @@ These rules apply to every step and every file. They are stated once here and ot
 - **INV-11** User-visible text lives in one place per module so it can be reviewed and later localised.
 - **INV-12** A protected frame shall not be listed in `UISpecialFrames`. The game's panel code hides everything in that list when another panel opens, and in combat that hide of a protected frame is blocked and logged as an addon error. A plain, unprotected stand-in frame is listed instead (D-040, BAG-14). A window that is not protected may be listed itself.
 - **INV-13** The close button of a window the manager makes hides the window directly. The template's close button goes through the game's panel manager, which does nothing in combat (D-043).
-- **INV-14** A drawer, a pinned drawer or a tab window that holds protected buttons is moved, shown, hidden, re-anchored, pinned or redrawn out of combat only. A request made in combat is remembered with `ns:AfterCombat` and carried out when combat ends, and the player is told once (D-058, D-060).
+- **INV-14** A drawer, a pinned drawer or a tab window that holds protected buttons is moved, shown, hidden, re-anchored, pinned or redrawn out of combat only. A request made in combat is remembered with `ns:AfterCombat` and carried out when combat ends, and the player is told once (D-058, D-060). A drawer may move in combat when the drawer, the tab's window and the window it replaces all answer `IsProtected` with false (D-071).
 
 ---
 
@@ -541,12 +542,13 @@ The tenth module. A panel on the left edge of the screen and one on the right, e
 - **DRW-02** Every drawer runs the full height of the screen and is 380 px wide, so a tab's window is given the whole drawer and lays itself out to fit it. A window does not set its own size or position. The drawers use the fullscreen frame strata, so nothing else shows through them. The tab buttons are 34 px, in a column on the drawer's inner edge starting 240 px below the top of the screen, clear of the minimap and the buffs. A tab's window must not be a protected frame.
 - **DRW-03** A tab registers with an id, a title for its tooltip, an icon, the side it starts on, a `build` function that returns its window the first time it opens, and an optional `dock` function called once with that window so the module can drop its own dragging and close button. The player can move a tab to the other drawer with `/ggg drawers move <id> left|right`. Which tab is open and whether the drawer is open are saved per side.
 - **DRW-04** A tab can show a short text in place of a count on its button, over the icon, with a colour (`Drawers:SetBadge(id, text, r, g, b)`). The Inventory tab uses it for the number of free slots (IVT-07).
-- **DRW-05** A drawer, a slide, a pin and a move follow INV-14. In combat a slide pauses and a request to open, close, toggle, pin or move a tab waits for the end of combat.
+- **DRW-05** A drawer, a slide, a pin and a move follow INV-14. In combat a request to open, close, toggle, pin or move a tab waits for the end of combat, unless the drawer may move in combat (DRW-09), and a slide pauses only while the drawer holder is protected.
 - **DRW-06** Pinning (D-063). A small P beside a tab button, a right-click on the button and `/ggg drawers pin <id>` pin or unpin a tab. A pinned tab has a drawer of its own, always open, and the pinned drawers stack inwards from the screen edge in the order they were pinned, the first against the edge. The ordinary drawer and the tab buttons sit just inside the last pinned drawer. Clicking a pinned tab's button, or a hotkey that toggles it, does nothing, so a pinned tab stays open. Unpinning closes it. Pinning a tab that is open in the ordinary drawer closes the ordinary drawer. Moving a pinned tab to the other side unpins it. Pins are saved in `pins` and restored when the tab registers.
-- **DRW-07** The minimap steps aside for the right drawer (D-063). `MinimapCluster` is moved in from the right edge by the width the pinned drawers and the ordinary drawer reach in, and moves back as they go. Only the offset of its anchor changes. The anchor the game gave it is remembered and read again whenever something else has moved it, and again at login, on a layout change and on a scale change. Only a minimap anchored to the right moves, nothing is done in combat, and `/ggg drawers minimap on|off` turns it off. Buffs are not moved.
-- **DRW-08** Commands: `/ggg drawers` lists the tabs with their side, whether they are open and whether they are pinned. `left` and `right` open or close that drawer, `open <id>` opens or closes a tab, `move <id> left|right`, `pin <id>` and `minimap on|off`.
+- **DRW-07** Removed on 2026-12-03. The minimap was moved in from the right edge for the right drawer (D-063), and it did not move in the game, so the code was taken out. The minimap stays where the game puts it, and the drawer covers it when it is open. A later version may try again.
+- **DRW-09** `Drawers:OpenTab(id, noQueue)` opens a tab in combat when the drawer, the tab's window and the window it replaces are not protected (`IsProtected`). With `noQueue` it returns false and does nothing when they are, instead of waiting for the end of combat. A tab with secure buttons, such as the Objectives tab once it holds quest item buttons, and the right drawer while the Inventory tab is built, are protected (D-071).
+- **DRW-08** Commands: `/ggg drawers` lists the tabs with their side, whether they are open and whether they are pinned. `left` and `right` open or close that drawer, `open <id>` opens or closes a tab, `move <id> left|right` and `pin <id>`.
 
-**Saved data** (`ns.db.modules.Drawers`): `{ enabled = true, assign = {}, sides = { left = { active, open }, right = { active, open } }, pins = { left = {}, right = {} }, minimap = nil }`. `minimap` is on unless it is false.
+**Saved data** (`ns.db.modules.Drawers`): `{ enabled = true, assign = {}, sides = { left = { active, open }, right = { active, open } }, pins = { left = {}, right = {} } }`.
 
 **Known limitations.** Not yet tried in the game. A drawer tab cannot open in combat. Each pinned drawer takes a full 380 px, and the number of pins is not limited. The pin is a letter and not an icon.
 
@@ -635,11 +637,28 @@ The fifteenth module. Everything the player carries, grouped into areas, in a ta
 - **IVT-06** The tab opens and closes along with the bags, whether they are opened by a key, a vendor window or the Bags module's toggler (setting `openWithBags`). A row at the top shows the money carried in the usual coin colours. The Combined bags button opens the combined bag window, which is closed by default (BAG-15).
 - **IVT-07** The tab's icon in the drawer shows the number of free slots over the bag icon (DRW-04). Quiver and ammo bags are not counted and a reagent bag is.
 - **IVT-08** Tradeskill tools are listed by name and by pattern in `Tools.lua`, plus the item type for fishing poles. The names are written from memory of the game and are not checked against this client, so a missing tool is added to that file. `/ggg inventory tools` lists the tools found in the bags.
+- **IVT-10** In combat the bag key shows the combined bag window instead of the tab, because the tab can't open then (INV-14). The secure snippet of the bag key button lets the click through when `PlayerInCombat()` is true, the tab does not queue behind it, and a window opened in combat is a normal window until it is closed, after which the key opens the tab again. A click on the tab's own button and other callers of the bag functions still wait for combat (D-070).
 - **IVT-09** Commands: `/ggg inventory` opens or closes the tab, `area <id> show|hide|grid|list`, `tools`, `withbags on|off`, `combined hide|show` and `bagbar hide|show`.
 
 **Saved data** (`ns.db.modules.Inventory`): `{ enabled = true, areas = { [id] = { shown, mode, sort, collapsed, iconSize, split } }, iconSize = 34, markEquipped = true, hideBagBar = true, openWithBags = true, hideCombined = true }`.
 
 **Known limitations.** Not yet tried in the game, apart from the bag key opening the tab. The tab shows stale slots during a fight. Left-click targeting with a spell is only partly covered. Bags stays the one that sells junk, pins items and remembers the bank until Inventory does those too.
+
+## 7.17 Module: Meters (the Battle Report)
+
+The seventeenth module. The game's damage meter and a threat list in one tab of the left drawer, called Battle Report (D-069, D-071). The module and its command are named Meters. Files: `Meters.lua`, `Damage.lua`, `Threat.lua` and `Window.lua` in `Modules/Meters/`.
+
+- **MET-01** The tab has the damage meter above and the threat list below, with a divider that is dragged. The split is saved (`split`, between 0.25 and 0.8). The tab uses the whole drawer height and fits the number of rows to the room.
+- **MET-02** The damage part reads `C_DamageMeter.GetCombatSessionFromType` for a type and a session. The types are damage done, damage per second, healing done, healing per second, absorbs, interrupts, dispels, damage taken, avoidable damage taken, deaths and enemy damage taken, picked from a menu. The sessions are current and overall. DPS and HPS show the per second value first. A Reset button needs two clicks and calls `C_DamageMeter.ResetAllCombatSessions` out of combat.
+- **MET-03** In combat the game gives the amounts, and some names, as secret values. They go to status bars and text only. Nothing is compared, added or divided, every call that touches them is wrapped in `pcall`, and so there is no percent of total on the damage rows. The local player is kept in the last row when the list is longer than the room.
+- **MET-04** The game's own meter has to be switched on in its options, because that is what records the data. When it is off or not available the part says so.
+- **MET-05** The threat part lists you and your group for a hostile target, from `UnitDetailedThreatSituation` (the call ForeverThreat uses), ranked with whoever has aggro first. Each row has the class colour, a percent coloured at 70, 85 and 95, and a [T] mark. A row whose numbers are secret shows "hidden". Target or focus choice and the gap to the tank are not part of it.
+- **MET-06** The aggro warning shows "AGGRO!" in the middle of the screen for 2.5 seconds and plays the raid warning sound when another member held aggro on the target and you now do. A first pull is silent. It has two settings, `warn` and `sound`.
+- **MET-07** The game's Damage Meter frame (`DamageMeter`) is hidden while the module runs: at once out of combat, and in combat by making it see-through and hiding it when the fight ends (`hideBlizzard`, `/ggg meters blizzard hide|show`, show needs a reload). ForeverThreat is not touched.
+- **MET-08** When combat starts the tab opens and switches to itself when the drawer may move in combat (DRW-09), and does nothing when it may not (`autoOpen`, default on). It is not closed again after combat.
+- **MET-09** Data is read at most five times a second from a throttled `OnUpdate`, set by the game's damage meter events and the threat events, and drawn only while the tab is open. The threat read runs always, for the warning. Commands: `/ggg meters` opens or closes the tab, `type <name>`, `session current|overall`, `reset`, `warn on|off`, `sound on|off`, `auto on|off`, `blizzard hide|show` and `check`.
+
+**Saved data** (`ns.db.modules.Meters`): `{ enabled = true, hideBlizzard = true, warn = true, sound = true, split = 0.6, autoOpen = true, damageType = "DamageDone", session = "current" }`.
 
 ---
 
@@ -650,7 +669,7 @@ The fifteenth module. Everything the player carries, grouped into areas, in a ta
 - **CMD-03** `/ggg modules` lists registered modules and whether each is on.
 - **CMD-04** Unknown input prints one line pointing to `/ggg help`.
 - **CMD-05** Module sub-commands (`/ggg <name> ...`) are added by modules through `ns:RegisterCommand(name, handler, helpText)` (MOD-05). `/ggg help` lists every registered sub-command with its help text. The handler gets the rest of the line as one string. A name that is already taken is a programming error and fails loudly at load.
-- **CMD-06** The commands of the modules added in 0.20 are `/ggg drawers`, `/ggg chat`, `/ggg objectives`, `/ggg pets`, `/ggg zoning` and `/ggg inventory`, and `/ggg layers swap`. Each is listed in its module's section and in `/ggg help`.
+- **CMD-06** The commands of the modules added in 0.20 are `/ggg drawers`, `/ggg chat`, `/ggg objectives`, `/ggg pets`, `/ggg zoning` and `/ggg inventory` and `/ggg meters`, and `/ggg layers swap`. Each is listed in its module's section and in `/ggg help`.
 
 ---
 
@@ -953,14 +972,23 @@ Use these **one at a time**. Each block gives the prompt, the requirements cover
 **Acceptance:** with the warning showing, the command presses Refresh Now. Without it and with LayerSwap loaded, it runs `/ls swap` and reports the layer before and after.
 **Demo:** target a creature, run `/ggg layers swap`, and read `/ggg layers log keep`.
 
-## Step 35: Drawer pins and the minimap
+## Step 35: Drawer pins
 
 **Read:** 2, 7.11.
-**Status:** done, awaiting a check in the game (recorded as steps 78 and 79 in `docs/PROGRESS.md`).
-**Prompt:** Add pinning to the drawer tabs, stacked inwards in the order pinned, and move the minimap in from the right edge so the right drawer does not cover it.
+**Status:** done, awaiting a check in the game (recorded as steps 78 and 79 in `docs/PROGRESS.md`, step 79 removed in step 82).
+**Prompt:** Add pinning to the drawer tabs, stacked inwards in the order pinned, and, as a second part that was later removed, move the minimap in from the right edge so the right drawer does not cover it.
 **Covers:** DRW-06, DRW-07, DRW-08.
-**Acceptance:** a pinned tab stays open, pinned tabs stack inwards in the order pinned and the minimap stays in view.
-**Demo:** pin two tabs on the right, open the ordinary drawer, then `/ggg drawers minimap off`.
+**Acceptance:** a pinned tab stays open, pinned tabs stack inwards in the order pinned.
+**Demo:** pin two tabs on the right, open the ordinary drawer, then `/reload` and check they are still pinned.
+
+## Step 36: Meters module and the combat fixes
+
+**Read:** 2, 7.11, 7.16, 7.17.
+**Status:** done, awaiting a check in the game (recorded as steps 83 to 85 in `docs/PROGRESS.md`).
+**Prompt:** Add a Meters module that takes over the game's damage meter and the basic part of ForeverThreat as one tab of the left drawer, called Battle Report, that opens when combat starts. Make the bag key open the combined bag window in combat.
+**Covers:** MET-01 to MET-09, DRW-09, IVT-10, INV-14.
+**Acceptance:** the tab shows the damage meter and the threat list, the game's own meter is hidden, the tab opens when combat starts, and the bag key opens the combined bag window in combat.
+**Demo:** pull a mob, watch the tab open and the bars fill, press the bag key mid-fight, then `/ggg meters check`.
 
 ## Step 9 onward
 

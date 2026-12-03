@@ -24,7 +24,6 @@ local addonName, ns = ...
 -- /ggg drawers open <id>   open or close a tab
 -- /ggg drawers move <id> left|right
 -- /ggg drawers pin <id>    pin or unpin a tab
--- /ggg drawers minimap on|off   the minimap moves in from the right edge so the right drawer does not cover it (on)
 --
 -- Pinning: the small P beside a tab button (or a right-click on the button) pins the tab. A pinned tab keeps its window
 -- open in a drawer of its own at the screen edge, and stays open whatever else is clicked. Pinned tabs stack inwards in the
@@ -89,7 +88,6 @@ local function ApplyPosition(d)
         holder:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", hidden - base, 0)
         holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", hidden - base, 0)
     end
-    if d.side == "right" then Drawers:UpdateMinimap() end
 end
 
 local function HideContent(d)
@@ -104,6 +102,23 @@ end
 -- A tab can hold protected buttons (the Inventory item buttons), and then the game does not let addon code move or re-anchor
 -- the drawer in combat. So in combat the drawers stay as they are: a slide that is under way pauses, and a request to open,
 -- close or move a tab waits and is carried out when combat ends.
+-- In combat, is this frame one the game won't let addon code move or show? (Protected, or holding a protected frame.)
+local function Protected(frame)
+    if not frame then return false end
+    local ok, protected = pcall(frame.IsProtected, frame)
+    return ok and protected == true
+end
+
+-- Can the drawer holding this tab move right now? Out of combat always. In combat only when the drawer, the tab's window
+-- and the window it replaces are all free of protected frames (the Inventory item buttons make theirs protected).
+local function CanMove(tab)
+    if not InCombatLockdown() then return true end
+    local d = drawers[SideOf(tab)]
+    if not d or Protected(d.holder) or Protected(tab.frame) then return false end
+    local old = d.active and byId[d.active]
+    return not (old and Protected(old.frame))
+end
+
 local told = false
 local function WaitForCombat()
     if not told then
@@ -114,7 +129,7 @@ local function WaitForCombat()
 end
 
 local function OnUpdate(holder, elapsed)
-    if InCombatLockdown() then return end
+    if InCombatLockdown() and Protected(holder) then return end
     local d = holder.drawer
     local step = elapsed / SLIDE_TIME
     if d.target > d.progress then
@@ -420,58 +435,6 @@ local function RestorePin(tab)
 end
 
 ---------------------------------------------------------------------
--- The minimap steps aside for the right drawer
----------------------------------------------------------------------
--- The minimap sits in the top right corner, where the right drawer slides over it. So the minimap is moved in from the
--- right edge by however far the pinned drawers and the ordinary drawer reach in, and moves back as they go. Only its
--- anchor offset changes. The anchor the game gave it (its place in Edit Mode, or wherever it was) is read and remembered,
--- and read again whenever something else has moved it, so this adds to the game's place and never replaces it.
-local minimapState = {}
-
-function Drawers:UpdateMinimap()
-    local frame = _G.MinimapCluster
-    local d = drawers.right
-    if not (frame and d and self.db) then return end
-    local p = d.progress
-    local eased = p * p * (3 - 2 * p)
-    local inset = (self.db.minimap ~= false) and (PinnedWidth("right") + eased * Drawers.WIDTH) or 0
-    if inset == minimapState.last and minimapState.set then return end
-    if InCombatLockdown() then
-        if not minimapState.waiting then
-            minimapState.waiting = true
-            ns:AfterCombat(function()
-                minimapState.waiting = false
-                Drawers:UpdateMinimap()
-            end)
-        end
-        return
-    end
-    local point, relative, relativePoint, x, y = frame:GetPoint(1)
-    if not point then return end
-    local set = minimapState.set
-    if not minimapState.base or not set or point ~= set.point or math.abs(x - set.x) > 0.5 or math.abs(y - set.y) > 0.5 then
-        minimapState.base = { point, relative, relativePoint, x, y } -- something else placed it: that is the new home
-    end
-    local base = minimapState.base
-    if not (base[3] and base[3]:find("RIGHT")) then return end -- only a minimap anchored to the right moves
-    local newX = base[4] - inset
-    frame:ClearAllPoints()
-    frame:SetPoint(base[1], base[2], base[3], newX, base[5])
-    minimapState.set = { point = base[1], x = newX, y = base[5] }
-    minimapState.last = inset
-end
-
--- The game places its frames again at login and when the layout changes, so the minimap is looked at again then.
-local minimapEvents = CreateFrame("Frame")
-for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
-    pcall(minimapEvents.RegisterEvent, minimapEvents, event)
-end
-minimapEvents:SetScript("OnEvent", function()
-    minimapState.last = nil
-    C_Timer.After(1, function() if Drawers.active then Drawers:UpdateMinimap() end end)
-end)
-
----------------------------------------------------------------------
 -- Public functions
 ---------------------------------------------------------------------
 function Drawers:Register(def)
@@ -522,7 +485,7 @@ end
 function Drawers:ToggleTab(id)
     local tab = byId[id]
     if not (self.active and tab) then return false end
-    if InCombatLockdown() then
+    if not CanMove(tab) then
         WaitForCombat()
         ns:AfterCombat(function() Drawers:ToggleTab(id) end)
         return true
@@ -548,8 +511,11 @@ function Drawers:IsTabOpen(id)
     return d ~= nil and d.active == id and d.target == 1
 end
 
-function Drawers:OpenTab(id)
-    if InCombatLockdown() then
+-- `noQueue`: when the drawer can't move in combat, say so with false and do nothing, instead of waiting for combat to end.
+function Drawers:OpenTab(id, noQueue)
+    local tab = byId[id]
+    if tab and not CanMove(tab) then
+        if noQueue then return false end
         WaitForCombat()
         ns:AfterCombat(function() Drawers:OpenTab(id) end)
         return true
@@ -683,11 +649,6 @@ ns:RegisterCommand("drawers", function(rest)
         if not Drawers:ToggleSide(word) then print(ns.PREFIX .. ("the %s drawer has no tabs."):format(word)) end
     elseif word == "open" and arg1 ~= "" then
         if not Drawers:ToggleTab(arg1) then print(ns.PREFIX .. ("no drawer tab called %s."):format(arg1)) end
-    elseif word == "minimap" and (arg1 == "on" or arg1 == "off") then
-        Drawers.db.minimap = arg1 == "on"
-        minimapState.last = nil
-        Drawers:UpdateMinimap()
-        print(ns.PREFIX .. (arg1 == "on" and "the minimap moves in when the right drawer opens." or "the minimap stays where the game put it."))
     elseif word == "pin" and arg1 ~= "" then
         if not Drawers:Has(arg1) then
             print(ns.PREFIX .. ("no drawer tab called %s."):format(arg1))
@@ -715,6 +676,5 @@ ns:RegisterCommand("drawers", function(rest)
         print("  /ggg drawers open <tab>   open or close a tab")
         print("  /ggg drawers move <tab> left|right")
         print("  /ggg drawers pin <tab>   pin a tab open, or unpin it (the P beside a tab button does the same)")
-        print("  /ggg drawers minimap on|off   the minimap moves in so the right drawer does not cover it")
     end
 end, "left and right drawers with tabs (/ggg drawers help)")

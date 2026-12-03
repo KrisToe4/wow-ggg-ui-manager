@@ -221,6 +221,8 @@ end
 local followed = false
 
 local function WithBags(open)
+    -- In combat the bags open as the game's own bag window (see FollowBags), so the tab does not queue up behind them.
+    if InCombatLockdown() then return end
     if not (Inventory.active and Inventory.db.openWithBags and ns.Drawers and ns.Drawers:Has("inventory")) then return end
     if open then ns.Drawers:OpenTab("inventory") else ns.Drawers:CloseTab("inventory") end
 end
@@ -299,20 +301,31 @@ function Inventory:FollowBags()
         if toggler then
             -- A secure attribute can't be set in combat, so if the game is in combat now this waits for its end.
             ns:AfterCombat(function()
+                -- In combat the tab can't open (it holds protected item buttons), so the bag key shows the bag window
+                -- instead. PlayerInCombat() is available to secure snippets.
                 toggler:SetAttribute("_onclick", [[
-                    if self:GetAttribute("ggg-suppress") then return end
+                    if self:GetAttribute("ggg-suppress") and not PlayerInCombat() then return end
                     local window = self:GetFrameRef("window")
                     if window:IsShown() then window:Hide() else window:Show() end
                 ]])
                 Inventory:ApplySuppress()
             end)
             toggler:HookScript("PostClick", function(self)
-                if self:GetAttribute("ggg-suppress") then
+                if self:GetAttribute("ggg-suppress") and not InCombatLockdown() then
                     SetTab(not (ns.Drawers and ns.Drawers:IsTabOpen("inventory")))
                 end
             end)
         end
-        window:HookScript("OnShow", function() WithBags(true) end)
+        window:HookScript("OnShow", function()
+            if InCombatLockdown() then
+                -- opened by the bag key in combat: it stays a normal window until it is closed, and the key goes back to
+                -- opening the tab once combat is over and the window is closed
+                windowWanted = true
+                Inventory:ApplySuppress()
+                return
+            end
+            WithBags(true)
+        end)
         window:HookScript("OnHide", function()
             if windowWanted then windowWanted = false Inventory:ApplySuppress() return end
             WithBags(false)

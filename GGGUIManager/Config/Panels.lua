@@ -31,6 +31,7 @@ local DESCRIPTIONS = {
     Drawers = "drawers on the left and right screen edges that hold tabs, such as the track window",
     Zoning = "actions that run when you enter a new zone, each switched on or off in the settings window",
     Objectives = "the quest objectives tracker as a tab of the left drawer",
+    Meters = "the Battle Report: the damage meter and a threat list with an aggro warning, as a tab of the left drawer that opens when combat starts",
     Pets = "a database of tameable hunter pets, with the source's credit and address",
     Inventory = "everything you carry, grouped into areas, as a tab of the right drawer",
     Chat = "replacement chat panels in the left drawer, each showing the channels you choose",

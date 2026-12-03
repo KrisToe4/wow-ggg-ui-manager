@@ -15,6 +15,10 @@ Modules\Chat\Panel.lua
 Modules\Objectives\Objectives.lua
 Modules\Objectives\Window.lua
 Modules\Objectives\ZoneQuests.lua
+Modules\Meters\Meters.lua
+Modules\Meters\Damage.lua
+Modules\Meters\Threat.lua
+Modules\Meters\Window.lua
 Modules\Pets\Data.lua
 Modules\Pets\Pets.lua
 Modules\Pets\Skills.lua

@@ -402,11 +402,11 @@ Clicking a name in the Tracking tab shows it in a panel that takes the bottom th
 
 Test status (2026-12-03): the info panel is confirmed for rare beasts. Other names (Questie data) are NOT TESTED.
 
-## D-063 Drawer tabs can be pinned, and the minimap moves in with the right drawer
+## D-063 Drawer tabs can be pinned (the minimap shift was removed)
 
-A small P beside each tab button, or a right-click on the button, pins the tab. A pinned tab has a drawer of its own, always open, and the pinned tabs stack inwards from the screen edge in the order they were pinned. The ordinary drawer and the tab buttons sit just inside the last pinned one. Clicking a pinned tab, or a key that toggles it, does nothing, and unpinning closes it. Pins are saved per side. A second addition is that the minimap is moved in from the right edge by the width the right drawer and the pinned tabs reach, so the drawer does not cover it. Only the offset of the `MinimapCluster` anchor changes. The anchor the game gave it is remembered and read again whenever something else moves it. Buffs are not moved, and only a minimap anchored to the right moves. The setting is `minimap`, on by default.
+A small P beside each tab button, or a right-click on the button, pins the tab. A pinned tab has a drawer of its own, always open, and the pinned tabs stack inwards from the screen edge in the order they were pinned. The ordinary drawer and the tab buttons sit just inside the last pinned one. Clicking a pinned tab, or a key that toggles it, does nothing, and unpinning closes it. Pins are saved per side. A second addition moved the minimap in from the right edge so the drawer would not cover it. It did not move in the game, and on 2026-12-03 the human asked for the code to be removed, so it is gone and the setting `minimap` and the command `/ggg drawers minimap` with it. The minimap stays where the game puts it. A later version may try again.
 
-Test status (2026-12-03): the drawers were reported working in general. Pinning on its own and the minimap shift are NOT TESTED, and the minimap was missing from one screenshot for a reason not yet found.
+Test status (2026-12-03): the drawers were reported working in general. Pinning on its own is NOT TESTED.
 
 ## D-064 A layer swap needs a host, not a call
 
@@ -439,3 +439,30 @@ LayerSwap's `/ls swap` returns without a word in chat in two cases: you are in a
 The party label in the Objectives tab did not show for a human in a party. The code reads `C_QuestLog.IsUnitOnQuest`, which only knows a member's quest log after that member's client has shared it. `/ggg objectives party` prints, for each member, how many of your quests the game says they share, by the new call and by the older global, so the cause can be told apart: the game sharing nothing, or the window not drawing the label.
 
 Test status (2026-12-03): both are NOT TESTED.
+
+## D-069 The Meters module reads the game's damage meter and replaces its frame
+
+The Meters module is one tab of the left drawer with the damage meter above and a threat list below, and a divider between them that is dragged (the split is saved). The damage part reads `C_DamageMeter.GetCombatSessionFromType` for the type and session picked, and the game's own Damage Meter frame (`DamageMeter`) is hidden while the module runs, outside combat at once and in combat by making it see-through and hiding it when the fight ends, the same way as the quest tracker in Objectives. The game's meter has to stay switched on in its options, because that is what records the data, so the empty state says so.
+
+In combat the game gives addons its damage numbers, and for some sources the names, as secret values. They are passed to status bars and text and never compared or added, and every call that touches them is wrapped in `pcall`. That is why there is no percent of total on the damage rows.
+
+The threat part carries over the basic parts of ForeverThreat only: the ranked list for your target with class colours, percent, tank marker and you highlighted, and an aggro warning with a sound when another member held aggro and you now do (a first pull is silent). Target or focus choice, the gap to the tank and the other ForeverThreat features were left out on purpose. ForeverThreat is not disabled or hidden. Turn its window off to avoid showing both.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-070 In combat the bag key opens the combined bag window
+
+The Inventory tab holds protected item buttons, so a drawer can't slide in combat (D-058, D-060) and the bag key used to queue the tab until the fight ended. That is too late when you need a potion or a bandage. The Bags module's combined window is a protected frame that the game's secure code can show in combat, and its buttons are laid out ahead of time. So the bag key's secure snippet now shows or hides that window when `PlayerInCombat()` is true, and only keeps it closed (to open the tab instead) outside combat.
+
+A window opened in combat is marked as wanted, so it behaves as a normal window until it is closed, and then the bag key goes back to opening the tab. The tab does not queue up behind it. Other callers of the bag functions (the vendor window, other addons) and a click on the tab's own button still wait for combat to end.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-071 The Battle Report opens when combat starts, if the drawer may move
+
+The Meters tab is called Battle Report and opens and switches to itself when combat starts. A drawer used to wait for the end of combat for every request (D-060), because a tab with protected buttons makes the drawer and its windows protected and addon code can't move them then. That rule is now checked frame by frame in combat: the drawer holder, the tab's window and the window it replaces are asked `IsProtected`, and the drawer moves in combat only when none of them is. The Battle Report asks with `OpenTab(id, true)`, which does nothing when the drawer can't move, because a tab that opens when the fight is over is no use. Everything else still waits for combat as before.
+
+The case that stays blocked is the Objectives tab once it holds quest item buttons (secure buttons), and anything on the right drawer while the Inventory tab is built. Moving those buttons out of the drawer's frame family would lift that and was not done. After combat the tab stays open. `/ggg meters auto off` turns the behaviour off.
+
+Test status (2026-12-03): NOT TESTED.
+
