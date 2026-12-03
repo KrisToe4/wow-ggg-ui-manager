@@ -1,7 +1,8 @@
 local addonName, ns = ...
 
 -- Cluster part: the player frame (SDD CLU-06). Built with the shared unit frame helper in UnitFrame.lua.
--- Under the frame sits the player's cast bar, below the power bar, replacing Blizzard's own cast bar.
+-- Under the frame sits the player's cast bar, below the power bar, replacing Blizzard's own cast bar. The name area
+-- at the top is the experience bar, with the level at its right end.
 
 local Cluster = ns.Cluster
 
@@ -87,6 +88,7 @@ Cluster:AddPart("PlayerFrame", {
             unit = "player",
             container = container,
             rect = rect,
+            experience = true, -- the experience bar and the level in the name area
         })
         local ok, err = pcall(BuildCastBar, container, rect)
         if not ok then print(ns.PREFIX .. "player cast bar failed: " .. tostring(err)) end

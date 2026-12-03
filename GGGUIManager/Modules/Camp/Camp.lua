@@ -1,8 +1,10 @@
 local addonName, ns = ...
 
--- Camp: a grid of buttons in its own area beside the player area (SDD section 7.3, CLU-25). Hearthstone, Cozy Sleeping Bag, the campfire and
--- campsite objects in the bags, and the best food and best drink. Every button is a secure button that uses the
--- item, so clicking works in combat. Showing, hiding and changing a button only happens out of combat.
+-- Camp: a grid of buttons in the Camp area of the Inventory tab (it was beside the player area in the Cluster, D-055).
+-- Hearthstone, Cozy Sleeping Bag, the campfire and campsite objects in the bags, and the best food and best drink.
+-- Every button is a secure button that uses the item, so clicking works in combat. Showing, hiding, moving and
+-- changing a button only happens out of combat. The Inventory window calls Camp:Attach once to give the buttons a
+-- parent, then Camp:SetLayout to say how big they are and how many fit in a row.
 
 local Camp = {}
 ns:RegisterModule("Camp", Camp)
@@ -10,8 +12,9 @@ ns.Camp = Camp
 Camp.active = false
 
 local Items = ns.CampItems
-local SIZE, GAP = 22, 2
-local COLUMNS = 2
+local GAP = 2
+local size, columns = 30, 8 -- set by Camp:SetLayout
+local shownCount, height = 0, 0
 local MAX_CAMPSITE = 7 -- the grid holds 12 buttons, five of them fixed (CMP-13)
 
 local holder
@@ -39,7 +42,7 @@ end
 
 local function CreateButton(name)
     local button = CreateFrame("Button", "GGGUIManagerCamp" .. name, holder, "SecureActionButtonTemplate")
-    button:SetSize(SIZE, SIZE)
+    button:SetSize(size, size)
     button:SetAttribute("type", "macro")
     button:SetAttribute("useOnKeyDown", false) -- same reason as the pet bar (D-018)
     button:RegisterForClicks("AnyUp")
@@ -97,6 +100,45 @@ end
 ---------------------------------------------------------------------
 -- The grid
 ---------------------------------------------------------------------
+-- Packs the buttons that hold an item, in order, so there are no gaps: hearthstone, bag, drink, food, toy, then the
+-- campsite objects. Out of combat only. notify says the Inventory window should be drawn again, as the height may differ.
+function Camp:Arrange(notify)
+    if not holder or InCombatLockdown() then return end
+    local order = { fixed.hearth, fixed.bag, fixed.drink, fixed.food, fixed.toy }
+    for _, button in ipairs(campsite) do order[#order + 1] = button end
+    local count = 0
+    for _, button in ipairs(order) do
+        if button.itemID then
+            button:SetSize(size, size)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", holder, "TOPLEFT", (count % columns) * (size + GAP),
+                -math.floor(count / columns) * (size + GAP))
+            count = count + 1
+        end
+    end
+    local rows = math.ceil(count / columns)
+    local oldCount, oldHeight = shownCount, height
+    shownCount = count
+    height = rows > 0 and (rows * (size + GAP) - GAP) or 0
+    holder:SetSize(math.max(1, columns * (size + GAP) - GAP), math.max(1, height))
+    if notify and (oldCount ~= shownCount or oldHeight ~= height) and Camp.OnChanged then Camp.OnChanged() end
+end
+
+-- The Inventory window says how big the buttons are and how many fit in a row.
+function Camp:SetLayout(newSize, newColumns)
+    if newSize == size and newColumns == columns then return end
+    size, columns = newSize, newColumns
+    if InCombatLockdown() then
+        ns:AfterCombat(function() Camp:Arrange(false) end)
+    else
+        Camp:Arrange(false)
+    end
+end
+
+function Camp:ShownCount() return shownCount end
+function Camp:Height() return height end
+function Camp:Holder() return holder end
+
 local function Rebuild()
     queued = false
     if not (holder and Camp.active) then return end
@@ -137,6 +179,7 @@ local function Rebuild()
         local entry = camp[index]
         if SetItem(button, entry) then Note("campsite", entry) end
     end
+    Camp:Arrange(true)
 end
 
 local function Schedule()
@@ -149,13 +192,13 @@ local function Schedule()
 end
 
 ---------------------------------------------------------------------
--- Cluster placement (CMP-02, CLU-25)
+-- Placement in the Inventory window
 ---------------------------------------------------------------------
-local function Build(container, areas)
-    local rect = areas.camp
-    holder = CreateFrame("Frame", "GGGUIManagerCamp", container)
-    holder:SetPoint("TOPLEFT", container, "TOPLEFT", rect[1], -rect[2])
-    holder:SetSize(rect[3], rect[4])
+-- Makes the buttons, once, as children of a frame in the Inventory window. The window anchors the holder.
+function Camp:Attach(parent)
+    if holder then return holder end
+    holder = CreateFrame("Frame", "GGGUIManagerCamp", parent)
+    holder:SetSize(1, 1)
 
     fixed.hearth = CreateButton("Hearthstone")
     fixed.bag = CreateButton("SleepingBag")
@@ -164,14 +207,6 @@ local function Build(container, areas)
     fixed.toy = CreateButton("Toy")
     fixed.toy.toy = true
     for index = 1, MAX_CAMPSITE do campsite[index] = CreateButton("Campsite" .. index) end
-
-    -- Two wide, numbered across and then down: hearthstone, bag, drink, food, toy, then the campsite objects.
-    local order = { fixed.hearth, fixed.bag, fixed.drink, fixed.food, fixed.toy }
-    for _, button in ipairs(campsite) do order[#order + 1] = button end
-    for slot, button in ipairs(order) do
-        local column, row = (slot - 1) % COLUMNS, math.floor((slot - 1) / COLUMNS)
-        button:SetPoint("TOPLEFT", holder, "TOPLEFT", column * (SIZE + GAP), -row * (SIZE + GAP))
-    end
 
     local events = CreateFrame("Frame")
     for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
@@ -188,12 +223,11 @@ local function Build(container, areas)
         end
     end)
     Schedule()
+    return holder
 end
 
 function Camp:Init(settings)
     self.settings = settings
-    -- Shown only inside the Cluster, once it is built (CMP-02).
-    if ns.Cluster then ns.Cluster:OnBuilt(Build) end
 end
 
 function Camp:Enable()
@@ -251,7 +285,7 @@ ns:RegisterCommand("camp", function(rest)
         Scan((arg or ""):lower() == "all")
         return
     end
-    print(ns.PREFIX .. "camp row now:")
+    print(ns.PREFIX .. "camp area of the inventory now:")
     if #shown == 0 then print("  nothing shown. The bags hold none of the items, or the module is off.") end
     for _, item in ipairs(shown) do
         print(("  %s: %s (id %d) x%d"):format(item.label, item.name, item.id, item.count))
@@ -262,4 +296,4 @@ ns:RegisterCommand("camp", function(rest)
     print(("  toy %s (id %d): the game calls it %s, %s"):format(Items.TOY_NAME, Items.TOY_ID, tostring(gameName),
         known and "it is in your toy box" or "it is not in your toy box"))
     print("  /ggg camp scan   list the bag items the module cares about. scan all lists every item")
-end, "scan | scan all (camp row)")
+end, "scan | scan all (the camp area of the inventory)")

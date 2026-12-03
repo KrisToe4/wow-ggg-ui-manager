@@ -15,6 +15,10 @@ local Track = ns.Track
 local Quests = {}
 Track.Quests = Quests
 
+-- Quest IDs whose every kill objective counts, however many of the monster they want. The Zoning module fills this with
+-- the quests of the zone you are in (the trackQuests action). It is not saved. Nil or empty means no quest is singled out.
+Quests.include = nil
+
 local function Readable(value)
     return value ~= nil and not (issecretvalue and issecretvalue(value))
 end
@@ -36,14 +40,23 @@ local function MonsterPattern()
 end
 
 -- The monster's name from an objective's text, or nil when it is not a kill objective we can read.
-local function MonsterName(text)
+local function MonsterName(text, loose)
     if not (Readable(text) and type(text) == "string") then return nil end
     local pattern = MonsterPattern()
     local name = pattern and text:match(pattern)
-    if not name then
+    if not name and loose then
         -- Another language or wording: the name is what comes before the count, without a trailing "slain".
         name = text:match("^(.-)%s*[:：]%s*%d+%s*/%s*%d+")
         if name then name = name:gsub("%s+[Ss]lain$", ""):gsub("%s+[Kk]illed$", "") end
+    end
+    if not name and loose then
+        -- This client words them with the count first: "0/3 Mosh'Ogg Spellcrafter slain", "0/8 Rog'mar Trainee fed". The
+        -- action word after the name ("slain", "fed", "impaled") is lower case, and a name's words start with a capital.
+        name = text:match("^%d+%s*/%s*%d+%s+(.+)$")
+        if name then
+            local stripped = name:gsub("%s+%l%S*$", "")
+            if stripped ~= "" then name = stripped end
+        end
     end
     if not name then return nil end
     name = name:gsub("^%s+", ""):gsub("%s+$", "")
@@ -100,11 +113,19 @@ function Quests:Sync(manual)
 
     -- What the quests want right now.
     local needed = {}
+    local open = {} -- every monster a quest still wants, whether or not it passes the filters below
     local all = db.questAll == true
     for _, quest in ipairs(quests) do
         for _, objective in ipairs(quest.objectives) do
-            if objective.kind == "monster" and not objective.done and (all or objective.need == 1) then
-                local name = MonsterName(objective.text)
+            -- A kill objective is one the game types as a monster, or whose text is the game's "X slain: 0/8" wording.
+            if not objective.done then
+                local openName = MonsterName(objective.text, objective.kind == "monster")
+                if openName then open[openName:lower()] = true end
+            end
+            local name = (not objective.done)
+                and (all or objective.need == 1 or (Quests.include and Quests.include[quest.id]))
+                and MonsterName(objective.text, objective.kind == "monster")
+            do
                 if name then
                     local key = name:lower()
                     if not needed[key] then needed[key] = { name = name, questID = quest.id, title = quest.title } end
@@ -132,7 +153,10 @@ function Quests:Sync(manual)
     -- the log is empty for a moment after logging in.
     if #quests > 0 or manual then
         for key, entry in pairs(db.targets) do
-            if entry.source == "quest" and not needed[key] then
+            -- Until the Zoning module has said which quests are this zone's (it does that a few seconds after login), a
+            -- monster a quest still wants stays on the list, or it would come off at every login and go back on.
+            local waiting = Quests.include == nil and open[key]
+            if entry.source == "quest" and not needed[key] and not waiting then
                 db.targets[key] = nil
                 removed = removed + 1
                 print(ns.PREFIX .. ("no longer tracking %s: the quest does not need it now."):format(entry.name))
@@ -141,6 +165,9 @@ function Quests:Sync(manual)
     end
 
     if added > 0 or removed > 0 then Track:Changed() end
+    local wanted = 0
+    for _ in pairs(needed) do wanted = wanted + 1 end
+    Quests.last = { quests = #quests, wanted = wanted, added = added, removed = removed }
     if manual and added == 0 and removed == 0 then
         print(ns.PREFIX .. (all and "no kill objectives to add from your quests."
             or "no specific monsters to add from your quests. /ggg track quests all on includes every kill objective."))
@@ -176,4 +203,37 @@ function Quests:Start()
     end
     events:SetScript("OnEvent", Queue)
     Queue()
+end
+
+-- /ggg zoning quests also calls this: for every quest in the log, each objective as the game gives it, what monster name
+-- was read from it, and whether the Track list wants it. It changes nothing.
+function Quests:Report()
+    local ok, quests = pcall(ReadLog)
+    if not ok then
+        print("  track: could not read the quest log: " .. tostring(quests))
+        return
+    end
+    local db = Track.db
+    local include = Quests.include
+    local included = 0
+    for _ in pairs(include or {}) do included = included + 1 end
+    print(("  track: %d quests in the log, %d of them singled out as this zone's, questAll %s, autoQuests %s"):format(
+        #quests, included, tostring(db.questAll == true), tostring(db.autoQuests ~= false)))
+    for _, quest in ipairs(quests) do
+        local title = Readable(quest.title) and tostring(quest.title) or "?"
+        print(("  %s%s"):format(title, (include and include[quest.id]) and "  (this zone)" or ""))
+        if #quest.objectives == 0 then print("    no objectives read") end
+        for _, objective in ipairs(quest.objectives) do
+            local name = MonsterName(objective.text, objective.kind == "monster")
+            local wanted = name and not objective.done
+                and (db.questAll == true or objective.need == 1 or (include and include[quest.id]))
+            print(("    [%s] %s  need %s, done %s, monster %s -> %s"):format(tostring(objective.kind),
+                Readable(objective.text) and tostring(objective.text) or "?", tostring(objective.need),
+                tostring(objective.done), tostring(name), wanted and "track" or "skip"))
+        end
+    end
+    local last = Quests.last
+    if last then
+        print(("  last sync: %d quests, %d monsters wanted, %d added, %d taken off"):format(last.quests, last.wanted, last.added, last.removed))
+    end
 end

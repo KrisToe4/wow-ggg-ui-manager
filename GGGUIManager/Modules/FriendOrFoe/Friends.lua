@@ -136,8 +136,10 @@ local function Save(battleTag, gameAccount, quiet)
         friend.chars[key] = entry
     end
 
-    entry.class = gameAccount.className or entry.class
-    entry.level = gameAccount.characterLevel or entry.level
+    -- The game sometimes gives a level of 0 and no class for a character it has not fully described yet. That is not
+    -- information, so it must not wipe out what was saved before.
+    if type(gameAccount.className) == "string" and gameAccount.className ~= "" then entry.class = gameAccount.className end
+    if type(gameAccount.characterLevel) == "number" and gameAccount.characterLevel > 0 then entry.level = gameAccount.characterLevel end
     entry.faction = gameAccount.factionName or entry.faction
     entry.lastSeen = time()
     friend.lastSeen = entry.lastSeen

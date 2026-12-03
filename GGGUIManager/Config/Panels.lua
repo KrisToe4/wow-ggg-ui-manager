@@ -23,11 +23,17 @@ end
 local DESCRIPTIONS = {
     Cluster = "the player, pet and target frames and the four action bars, in one group",
     Hunter = "hunter tools: ammo, pet alerts, dead zone, macros, ranges and the shot timer",
-    Camp = "the camp row: hearthstone, sleeping bag, campfire kits, food and drink",
+    Camp = "the camp area of the Inventory tab: hearthstone, sleeping bag, campfire kits, food and drink",
     Party = "party members as round portraits on a curved arc",
     Bags = "one combined bag window, junk selling and the remembered bank",
     FriendOrFoe = "friends' alts, the foes list and foe alerts",
     Track = "a list of monsters and players to watch for, and from quests",
+    Drawers = "drawers on the left and right screen edges that hold tabs, such as the track window",
+    Zoning = "actions that run when you enter a new zone, each switched on or off in the settings window",
+    Objectives = "the quest objectives tracker as a tab of the left drawer",
+    Pets = "a database of tameable hunter pets, with the source's credit and address",
+    Inventory = "everything you carry, grouped into areas, as a tab of the right drawer",
+    Chat = "replacement chat panels in the left drawer, each showing the channels you choose",
     Layers = "a probe for the layer refresh warning",
     Startup = "the login message",
 }
@@ -76,6 +82,21 @@ Config:AddPanel("cluster", "Cluster", function(view)
         function() return settings.showLayout end,
         function(value) Run("cluster layout " .. (value and "on" or "off")) end,
         { tip = "The dark boxes and labels that show where each part of Cluster sits." })
+    view:Toggle("Experience bar in the player's name area",
+        function() return settings.experience ~= false end,
+        function(value)
+            settings.experience = value
+            if ns.Cluster and ns.Cluster.RefreshExperience then ns.Cluster.RefreshExperience() end
+            if ns.Cluster and ns.Cluster.UpdateDefaultExperienceBar then ns.Cluster:UpdateDefaultExperienceBar() end
+        end,
+        { tip = "The bar fills from left to right behind your name, with your level at the right end. It hides itself at the highest level. While it is on, the game's own experience bar is hidden (the reputation and honor bars stay), and turning it off brings that bar back." })
+    view:Toggle("Show the experience finished quests would give",
+        function() return settings.questXP ~= false end,
+        function(value)
+            settings.questXP = value
+            if ns.Cluster and ns.Cluster.RefreshExperience then ns.Cluster.RefreshExperience() end
+        end,
+        { tip = "A gold part of the experience bar reaching as far as your experience would if you handed in every quest that is finished. The bar's tooltip gives the amount." })
     view:Space(10)
     view:Header("Checks")
     view:Button("Check for hidden (secret) values", function() Run("cluster check") end,
@@ -124,7 +145,7 @@ end)
 ---------------------------------------------------------------------
 Config:AddPanel("camp", "Camp", function(view)
     view:Header("Camp")
-    view:Note("The camp row beside the player area: hearthstone, sleeping bag, toy, campsite objects, and the best food and drink in your bags. It has no settings of its own.")
+    view:Note("The Camp area at the top of the Inventory tab: hearthstone, sleeping bag, toy, campsite objects, and the best food and drink in your bags. It needs the Inventory module. Its size, folding and visibility are set in the Inventory section.")
     view:Button("Show what the camp row found", function() Run("camp") end)
     view:Button("Scan your bags for camp items", function() Run("camp scan") end,
         { tip = "Lists the camp items the game reports in your bags. If a camp kit is missing from the row, this shows its real name and ID." })
@@ -215,6 +236,177 @@ Config:AddPanel("foe", "Friends and foes", function(view)
     view:Button("Add your target to the foes", function() Run("foe dislike") end)
     view:Button("Read the friend list now", function() Run("foe scan") end,
         { tip = "Saves the characters your Battle.net friends are playing right now." })
+end)
+
+---------------------------------------------------------------------
+-- Zoning
+---------------------------------------------------------------------
+Config:AddPanel("zoning", "Zoning", function(view)
+    local zoning = ns.Zoning
+    view:Header("Zoning")
+    if not (zoning and zoning.db and zoning.active) then
+        view:Note("The Zoning module is not running.")
+        return
+    end
+    view:Note("Actions that run when you enter a new zone. Switch each one on or off here.")
+    for _, action in ipairs(zoning:Actions()) do
+        local id = action.id
+        view:Toggle(action.label, function() return zoning:IsEnabled(id) end,
+            function(value) zoning:SetEnabled(id, value) end,
+            { tip = action.description, enabled = function() return (zoning:IsAvailable(id)) end })
+        local usable, reason = zoning:IsAvailable(id)
+        if not usable then view:Note("   Not working now: " .. tostring(reason) .. ".") end
+    end
+    view:Space(8)
+    view:Button("Run the actions for this zone now", function() Run("zoning run") end)
+    view:Button("Show the zone and the actions in chat", function() Run("zoning") end)
+end)
+
+---------------------------------------------------------------------
+-- Objectives
+---------------------------------------------------------------------
+Config:AddPanel("objectives", "Quest objectives", function(view)
+    local objectives = ns.Objectives
+    view:Header("Quest objectives")
+    if not (objectives and objectives.db and objectives.active) then
+        view:Note("The Objectives module is not running.")
+        return
+    end
+    view:Note("Your tracked quests and their objectives, as a tab in the left drawer. Click a quest to open it in the quest log, Shift-click to link it in chat, right-click to stop tracking it.")
+    view:Toggle("Show every quest, not only the tracked ones", function() return objectives.db.showAll == true end,
+        function(value) Run("objectives " .. (value and "all" or "tracked")) end)
+    view:Toggle("Hide the game's own quest tracker", function() return objectives.db.hideDefault ~= false end,
+        function(value) Run("objectives default " .. (value and "hide" or "show")) end,
+        { reload = true, tip = "The game's tracker is made invisible. The quest item buttons that sit in it go with it." })
+    view:Space(8)
+    view:Button("Open the objectives tab", function() Run("objectives") end)
+end)
+
+---------------------------------------------------------------------
+-- Inventory
+---------------------------------------------------------------------
+Config:AddPanel("inventory", "Inventory", function(view)
+    local inventory = ns.Inventory
+    view:Header("Inventory")
+    if not (inventory and inventory.db and inventory.active) then
+        view:Note("The Inventory module is not running.")
+        return
+    end
+    view:Note("Everything you carry, grouped into areas, as a tab in the right drawer. Where an item sits in your bags does not matter, and empty slots are not shown. Each area is sorted by name. Click an area's title bar in the tab to fold it.")
+    view:Toggle("Open and close the tab with the bags", function() return inventory.db.openWithBags ~= false end,
+        function(value) inventory.db.openWithBags = value end,
+        { tip = "When the bags are opened or closed (the bag keys, a vendor window, combined bags or all bags), this tab opens or closes too." })
+    view:Toggle("Keep the combined bag window closed", function() return inventory.db.hideCombined ~= false end,
+        function(value) inventory.db.hideCombined = value inventory:ApplySuppress() end,
+        { tip = "The bag keys and vendor windows open this tab only. The Combined bags button in the tab opens the window when you want it." })
+    view:Toggle("Hide the game's own row of bag buttons", function() return inventory.db.hideBagBar ~= false end,
+        function(value) Run("inventory bagbar " .. (value and "hide" or "show")) end,
+        { reload = true, tip = "The Bags area at the bottom of the tab has the bag slots instead. The keys that open the bags still work." })
+    view:Toggle("Mark equipped items with a green frame", function() return inventory.db.markEquipped end,
+        function(value) inventory.db.markEquipped = value inventory.Window:Refresh(true) end,
+        { tip = "Marks items you are wearing or have in the ammo slot. It also marks other copies of them in your bags." })
+    for _, def in ipairs(inventory.AREAS) do
+        local area = inventory.db.areas[def.id]
+        view:Header(def.title)
+        view:Toggle("Show this area", function() return area.shown end,
+            function(value) area.shown = value inventory.Window:Refresh(true) end)
+        if def.id == "camp" then
+            view:Note("These are buttons that use the item when clicked, so they stay a grid of icons. Items shown here are left out of the other areas.")
+        elseif def.id == "bags" then
+            view:Note("The backpack and your bag slots, to change the bags: drop a bag on a slot, or click one to pick it up and click another slot to swap. Each shows how many of its slots are free.")
+        else
+            local button = view:Button("", function()
+                area.mode = area.mode == "grid" and "list" or "grid"
+                inventory.Window:Refresh(true)
+            end, { tip = "Switches this area between a grid of icons and a list of icons with names." })
+            view.widgets[#view.widgets + 1] = function()
+                button:SetText("Display: " .. (area.mode == "grid" and "grid of icons" or "list with names"))
+            end
+        end
+        view:Number("Icon size in the grid", function() return area.iconSize end,
+            function(value) area.iconSize = value inventory.Window:Refresh(true) end, 16, 48)
+        if def.id == "ammo" then
+            view:Toggle("Split by quiver or ammo pouch and other bags", function() return area.split end,
+                function(value) area.split = value inventory.Window:Refresh(true) end)
+        end
+        view:Toggle("Start folded", function() return area.collapsed end,
+            function(value) area.collapsed = value inventory.Window:Refresh(true) end)
+    end
+    view:Space(8)
+    view:Button("Open the inventory tab", function() Run("inventory") end)
+end)
+
+---------------------------------------------------------------------
+-- Pets
+---------------------------------------------------------------------
+Config:AddPanel("pets", "Hunter pets", function(view)
+    local pets = ns.Pets
+    view:Header("Hunter pets")
+    if not (pets and pets.db and pets.active) then
+        view:Note("The Pets module is not running.")
+        return
+    end
+    view:Note(("A database of %d tameable pets in %d families, with their levels, where to find them, what they eat and what they know. It opens as a tab in the right-hand drawer, or with /ggg pets."):format(pets:Count(), #pets:Families()))
+    view:Button("Open the pet window", function() Run("pets") end)
+    view:Space(8)
+    view:Header("Where the data comes from")
+    view:Note("Beastmaster (beastmaster.io), a fan project for hunters. It builds on Wowhead's Classic hunter pet guides and on Petopia, made by Sandra \"Mania\" Powers. It is not affiliated with Blizzard Entertainment. The data was read from the site on 2026-11-30.")
+    view:Button("Show the source in chat", function() Run("pets credits") end)
+end)
+
+---------------------------------------------------------------------
+-- Chat
+---------------------------------------------------------------------
+Config:AddPanel("chat", "Chat", function(view)
+    local chat = ns.Chat
+    view:Header("Chat")
+    if not (chat and chat.db and chat.active) then
+        view:Note("The Chat module is not running.")
+        return
+    end
+    view:Note("The chat panels live in the left drawer. Each shows the kinds of messages you choose for it. Each header has buttons to minimize a panel and to move it up or down. The game's own chat windows are not changed. Typing uses the game's chat box: press Enter or click the bar under the panels.")
+    view:Toggle("Show the time before each new line", function() return chat.db.timestamps == true end,
+        function(value) chat.db.timestamps = value end)
+    view:Toggle("Hide the game's own chat windows", function() return chat.db.hideDefault ~= false end,
+        function(value) Run("chat default " .. (value and "hide" or "show")) end,
+        { reload = true, tip = "Turns the game's chat windows and their tabs invisible. The chat box you type in stays. The combat log window goes with them." })
+    view:Space(8)
+    view:Header("Panels")
+    for index = 1, chat.PANELS do
+        view:Button(("Choose channels for panel %d"):format(index), function() chat.Panel:Edit(index) end,
+            { tip = ("Panel %d is called %s now."):format(index, chat.db.panels[index].name) })
+    end
+    view:Space(8)
+    view:Button("Open or close the chat drawer", function() Run("chat") end)
+    view:Button("Put a sample line in each panel", function() Run("chat test") end)
+end)
+
+---------------------------------------------------------------------
+-- Drawers
+---------------------------------------------------------------------
+Config:AddPanel("drawers", "Drawers", function(view)
+    local drawers = ns.Drawers
+    view:Header("Drawers")
+    if not (drawers and drawers.db and drawers.active) then
+        view:Note("The Drawers module is not running.")
+        return
+    end
+    view:Note("A drawer on each side of the screen holds tabs. Click a tab at the screen edge to slide its drawer open, and click it again to close it.")
+    view:Button("Open or close the left drawer", function() Run("drawers left") end)
+    view:Button("Open or close the right drawer", function() Run("drawers right") end)
+    view:Space(8)
+    view:Header("Tabs")
+    local list = drawers:List()
+    if #list == 0 then view:Note("No tabs yet. Modules add their windows here.") end
+    for _, info in ipairs(list) do
+        local other = info.side == "left" and "right" or "left"
+        view:Button(("Move %s to the %s"):format(info.title, other), function()
+            -- The tab's side is read again here, since it may have been moved since the section was drawn.
+            for _, now in ipairs(drawers:List()) do
+                if now.id == info.id then Run(("drawers move %s %s"):format(info.id, now.side == "left" and "right" or "left")) end
+            end
+        end, { tip = ("%s is on the %s now. Pressing this swaps it to the other side."):format(info.title, info.side) })
+    end
 end)
 
 ---------------------------------------------------------------------

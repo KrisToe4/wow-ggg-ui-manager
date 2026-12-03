@@ -26,18 +26,17 @@ local BAR_H = 4 * BUTTON_SIZE + 3 * BUTTON_GAP        -- and 4 rows
 local UNIT_W = 240                                    -- player area, pet area
 local TARGET_H = 44                                   -- the target frame strip above the player and pet
 local EXTRA_H = 58                                    -- room under the bars for the player cast bar (16 px), the cooldown row and the three rows of 22 px Hunter buttons (HUN-15, HUN-18)
-local CAMP_W = 2 * 22 + 2                             -- the Camp column: two 22 px buttons and a gap (CLU-25)
 local MAIN_H = BAR_H + EXTRA_H                        -- height under the target strip
-local OFFSET_Y = 24                                   -- distance from the bottom of the screen
+local OFFSET_Y = 0                                    -- distance from the bottom of the screen: the cluster sits right at the bottom edge (it was 24 while the game's experience bar was under it)
 
 -- Rectangles are { x, y, w, h } measured from the container's top left corner, y going down.
 local x_bar2 = BAR_W + GAP
-local x_camp = BAR_W * 2 + GAP * 2
-local x_player = x_camp + CAMP_W + GAP
+local x_player = BAR_W * 2 + GAP * 2 -- the Camp column moved to the Inventory tab (D-055)
 local x_pet = x_player + UNIT_W + GAP
 local x_bar3 = x_pet + UNIT_W + GAP
 local x_bar4 = x_bar3 + BAR_W + GAP
 local mainY = TARGET_H + GAP
+local barY = mainY + MAIN_H - BAR_H -- the action bars sit on the bottom edge of the cluster, the player and pet areas are taller
 
 local CONTAINER_W = x_bar4 + BAR_W
 local CONTAINER_H = TARGET_H + GAP + MAIN_H
@@ -46,13 +45,12 @@ Cluster.BUTTON_SIZE, Cluster.BUTTON_GAP = BUTTON_SIZE, BUTTON_GAP
 
 Cluster.areas = {
     targets = { x_player, 0, UNIT_W * 2 + GAP, TARGET_H, "Target frames" },
-    bar1    = { 0, mainY, BAR_W, BAR_H, "Action bar 1" },
-    bar2    = { x_bar2, mainY, BAR_W, BAR_H, "Action bar 2" },
-    camp    = { x_camp, mainY, CAMP_W, MAIN_H, "Camp" },
+    bar1    = { 0, barY, BAR_W, BAR_H, "Action bar 1" },
+    bar2    = { x_bar2, barY, BAR_W, BAR_H, "Action bar 2" },
     player  = { x_player, mainY, UNIT_W, MAIN_H, "Player" },
     pet     = { x_pet, mainY, UNIT_W, MAIN_H, "Pet and pet bar" },
-    bar3    = { x_bar3, mainY, BAR_W, BAR_H, "Action bar 3" },
-    bar4    = { x_bar4, mainY, BAR_W, BAR_H, "Action bar 4" },
+    bar3    = { x_bar3, barY, BAR_W, BAR_H, "Action bar 3" },
+    bar4    = { x_bar4, barY, BAR_W, BAR_H, "Action bar 4" },
 }
 
 ---------------------------------------------------------------------
@@ -130,6 +128,87 @@ local function HideFrames(names)
     end
 end
 
+-- The game's own experience bar. It is one of the game's status tracking bars (experience, reputation, honor and
+-- others), which the game puts into two containers one at a time. Only the experience bar is hidden, because the
+-- Cluster player frame has an experience bar of its own (D-048) and the reputation and honor bars are not replaced. The
+-- game shows the bar into a container whenever it decides to, so a hook on its OnShow hides it again. Nothing of the
+-- game's code is changed (INV-02). It follows the `experience` setting, so turning the Cluster bar off brings the game's
+-- bar back. It does not depend on `hideDefaults`.
+local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
+
+local function ShouldHideGameExperienceBar()
+    return Cluster.settings ~= nil and Cluster.settings.experience ~= false and Cluster.RefreshExperience ~= nil
+end
+
+function Cluster:UpdateDefaultExperienceBar()
+    local info = _G.StatusTrackingBarInfo
+    local index = info and info.BarsEnum and info.BarsEnum.Experience
+    if not index then return end
+    for _, containerName in ipairs(CONTAINERS) do
+        local container = _G[containerName]
+        local bar = container and container.bars and container.bars[index]
+        if bar then
+            if not bar.gggExperienceHook then
+                bar.gggExperienceHook = true
+                bar:HookScript("OnShow", function(self)
+                    if ShouldHideGameExperienceBar() then self:Hide() end
+                end)
+            end
+            -- The container carries the thin bar's frame and tick marks as a picture of its own, so while it holds the
+            -- experience bar the container is hidden too. A reputation or honor bar put in it later shows as usual.
+            if not container.gggExperienceHook then
+                container.gggExperienceHook = true
+                container:HookScript("OnShow", function(self)
+                    if ShouldHideGameExperienceBar() and self.shownBarIndex == index then self:Hide() end
+                end)
+            end
+            if ShouldHideGameExperienceBar() then
+                if bar:IsShown() then bar:Hide() end
+                if container.shownBarIndex == index and container:IsShown() then container:Hide() end
+            elseif container.shownBarIndex == index then
+                -- The game's bar comes back when the Cluster bar is turned off.
+                if not container:IsShown() then container:Show() end
+                if not bar:IsShown() then bar:Show() end
+            end
+        end
+    end
+end
+
+-- /ggg cluster xp: what the game's status tracking bars are doing, for finding out why its experience bar shows.
+function Cluster.PrintExperienceCheck()
+    print(ns.PREFIX .. "experience bar check")
+    local info = _G.StatusTrackingBarInfo
+    local enum = info and info.BarsEnum
+    print(("  Cluster experience setting: %s, Cluster bar built: %s, game's bar hidden by this: %s"):format(
+        tostring(Cluster.settings and Cluster.settings.experience ~= false), tostring(Cluster.RefreshExperience ~= nil),
+        tostring(ShouldHideGameExperienceBar())))
+    if not enum then
+        print("  the game's StatusTrackingBarInfo does not exist on this client.")
+        return
+    end
+    local names = {}
+    for name, index in pairs(enum) do names[index] = name end
+    for _, containerName in ipairs(CONTAINERS) do
+        local container = _G[containerName]
+        if not container then
+            print(("  %s: does not exist"):format(containerName))
+        else
+            print(("  %s: shown %s, showing bar %s (%s), our hide hook: %s"):format(containerName, tostring(container:IsShown()),
+                tostring(container.shownBarIndex), tostring(names[container.shownBarIndex] or "none"),
+                tostring(container.gggExperienceHook == true)))
+            for index = 1, 6 do
+                local bar = container.bars and container.bars[index]
+                if bar and bar:IsShown() then
+                    print(("    bar %d (%s) is shown, our hide hook: %s"):format(index, tostring(names[index]),
+                        tostring(bar.gggExperienceHook == true)))
+                end
+            end
+        end
+    end
+    local manager = _G.StatusTrackingBarManager
+    print(("  StatusTrackingBarManager: %s"):format(manager and ("exists, shown " .. tostring(manager:IsShown())) or "does not exist"))
+end
+
 -- Default frames that other modules replace, for example the essential cooldowns viewer. The utility cooldowns
 -- viewer is hidden for now and comes into the layout later.
 local extraDefaultFrames = { "UtilityCooldownViewer" }
@@ -155,7 +234,7 @@ end
 ---------------------------------------------------------------------
 -- Module functions
 ---------------------------------------------------------------------
-local defaultSettings = { hideDefaults = false, showLayout = true }
+local defaultSettings = { hideDefaults = false, showLayout = true, experience = true, questXP = true }
 
 function Cluster:Init(settings)
     for key, value in pairs(defaultSettings) do
@@ -187,6 +266,10 @@ function Cluster:Build()
     end
     if self.settings.hideDefaults then HideDefaultFrames() end
     self.built = true
+    -- The game's experience bar, now that the Cluster has its own. Looked at again a few seconds later, in case the
+    -- game's bars were not made yet.
+    pcall(self.UpdateDefaultExperienceBar, self)
+    C_Timer.After(3, function() pcall(Cluster.UpdateDefaultExperienceBar, Cluster) end)
     for _, func in ipairs(builtCallbacks) do
         local ok, err = pcall(func, container, self.areas)
         if not ok then print(ns.PREFIX .. "Cluster callback failed: " .. tostring(err)) end
@@ -244,6 +327,8 @@ ns:RegisterCommand("cluster", function(rest)
         RunCheck()
     elseif word == "bars" then
         Cluster.PrintBarsCheck()
+    elseif word == "xp" then
+        Cluster.PrintExperienceCheck()
     elseif word == "petbar" then
         local button = _G.GGGUIManagerClusterPetAction1
         print(ns.PREFIX .. "pet bar check, pet exists: " .. tostring(UnitExists("pet")))
@@ -296,7 +381,7 @@ ns:RegisterCommand("cluster", function(rest)
         settings.showLayout = OnOff(arg)
         ApplyPlaceholders()
     else
-        print(ns.PREFIX .. "usage: /ggg cluster check | pet | petbar | bars | hide on|off | layout on|off")
+        print(ns.PREFIX .. "usage: /ggg cluster check | pet | petbar | bars | xp | hide on|off | layout on|off")
         print(("  default frames hidden: %s, layout boxes: %s"):format(
             settings.hideDefaults and "yes" or "no", settings.showLayout and "shown" or "hidden"))
     end

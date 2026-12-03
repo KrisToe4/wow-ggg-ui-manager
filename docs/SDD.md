@@ -3,14 +3,18 @@
 
 | | |
 |---|---|
-| **Version** | 0.19 (draft) |
-| **Supersedes** | 0.18 |
+| **Version** | 0.20 (draft) |
+| **Supersedes** | 0.19 |
 | **Audience** | LLM-based coding agents and human reviewers |
 | **Platform** | World of Warcraft addon, Lua 5.1, client "WoW Forever" (Interface 16001) |
 | **Addon folder** | `GGGUIManager/` |
 | **Saved variables** | `GGGUIManagerDB` |
 | **Slash commands** | `/ggg`, `/gggui`, and the short forms `/bb`, `/bagbuddy` (Bags, BAG-09) and `/foe`, `/friendorfoe`, `/fb`, `/friendbook` (FriendOrFoe, FOE-01) |
 | **Tests** | Plain Lua test runner outside the game, for pure logic (section 9) |
+
+## Test status of this version
+
+Version 0.20 describes the code as it is, and most of the code from 0.20 is not yet confirmed in the game. Confirmed by the human on 2026-12-03: the Inventory tab icon with the free slot count, the coloured money, the Objectives summary and Ready to turn in list, quest monsters in the Track list, the info panel for rare beasts, the chat Copy button and window, and the drawers in general. Not working: `/ggg layers swap` (LAY-07). Not tested: the game notices in chat, the Zone quests dialog, the info panel for other names, pinning, the minimap shift, the party label (OBJ-06), the pet skills option, the Local and Whispers panels, and the Tradeskill tools. `docs/PROGRESS.md` holds the list step by step and is the place that is kept up to date.
 
 ---
 
@@ -23,12 +27,13 @@ This SDD is applied **one step at a time** (section 10). After every step the hu
 - Every requirement has an ID (for example `MOD-03`). Prompts, tests, step reports and change log entries refer to IDs and never to paraphrases.
 - The SDD version is bumped on every change. Each prompt states the SDD version it was written against. If the agent finds the SDD ambiguous or contradictory it **stops and asks** (`AGT-03`). It does not guess.
 - Words: **shall** is mandatory. **Should** is a default that may be changed with a recorded decision. **May** is optional.
-- This version defines the manager, nine modules (section 7) and the settings window with its minimap button (section 7.10). Each is built one step at a time (section 10).
+- This version defines the manager, fifteen modules (section 7) and the settings window with its minimap button (section 7.10). Each is built one step at a time (section 10).
 
 ## 0.2 Change log
 
 | Version | Change | Reason |
 |---|---|---|
+| 0.20 | Catch-up of work built since 0.19: six new modules, Drawers (section 7.11), Chat (7.12), Objectives (7.13), Pets (7.14), Zoning (7.15) and Inventory (7.16). Track gains areas, a viewing panel and quest monsters from Zoning (TRA-09 to TRA-13). Layers gains the swap command and LAY-06 is replaced (LAY-06, LAY-07). The Camp area leaves the Cluster (CLU-25 superseded, CMP-02) and the experience bar is added to the player frame (CLU-28). The combined bag window is closed by default (BAG-15). A new invariant for protected tabs and drawers (INV-14), a note on generated data (STR-10) and a command note (CMD-06). SCP-10, sections 1.2, 3, 6, 7.10, 8, 12 and steps 27 to 35 updated | The SDD had fallen behind the code again. The human asked for the drawers, the chat panels, the pet database, the objectives tab, the zoning actions and the inventory tab, and for many changes to them. Decisions D-048 to D-067, with a correction to D-055 |
 | 0.19 | Catch-up of work built since 0.18: three new modules, Party (section 7.7), FriendOrFoe (section 7.8) and Track (section 7.9), and a settings window with a minimap button (section 7.10). The Bags module gains the bank memory (BAG-11 to BAG-14) and a corrected BagBuddy import (BAG-04, BAG-10). Cluster action bars and the pet bar can be dragged (CLU-27). Two new invariants from combat and panel errors (INV-12, INV-13) and INV-01 and INV-03 widened. Camp matches campsite items named with a trailing Kit (CMP-06). SCP-08, SCP-09, SCP-25, CLU-03, CLU-10, CLU-16, CLU-17, sections 1.2, 1.4, 3, 6, 8, 12, 13 and steps 21 to 26 updated | The SDD had fallen behind the code again. The human asked for the party arc, the FriendBook conversion and rename, tracking, a settings window and the bank memory. Decisions D-038 to D-047, with corrections to D-037, D-043, D-044 and D-045 |
 | 0.18 | Catch-up of work built since 0.16: sixth module Layers, a probe (section 7.6, step 20). Player area rework (step 19): player cast bar (CLU-26), essential cooldowns row (HUN-18), ammo block beside Feign Death (HUN-11), range bar and shot glow only on the nameplate (HUN-12, HUN-17, HUN-19), Hunter button rows narrower (HUN-15), CLU-19 height. Camp toy button (CMP-13, CMP-14) | The SDD had fallen behind the code. HUN-17 and HUN-18 were referred to but never written. Decisions D-031 to D-036 |
 | 0.17 | Fifth module, Bags (section 7.5): the BagBuddy addon converted into a module, step 18. INV-02, INV-03, CMD-01, STR-03 note, sections 1.4 and 13 updated | The human asked to turn BagBuddy into a module and keep it essentially the same (D-037) |
@@ -67,6 +72,7 @@ The project is built as real software: a written design, numbered requirements, 
 - **SCP-07** A second module, **Hunter** (section 7.2): the ammo alert, pet alerts and info, dead zone warning and macros from the personal addon HunterKit, for Hunters only. The HunterKit addon is removed.
 - **SCP-08** Three more modules for every class: **Party** (section 7.7), the party members as round portraits on a curved arc. **FriendOrFoe** (section 7.8), the personal addon FriendBook renamed and folded in, with a standalone copy of the same files for other people. **Track** (section 7.9), a list of monsters and players to watch for, also filled from quests.
 - **SCP-09** A settings window and a minimap button (section 7.10), so every module's settings are in one place.
+- **SCP-10** Six more modules for every class, built around a pair of drawers on the screen edges: **Drawers** (section 7.11), the left and right drawers with their tabs, **Chat** (7.12), replacement chat panels, **Objectives** (7.13), the quest tracker with a summary and a list of quests ready to turn in, **Pets** (7.14), the hunter pet database, **Zoning** (7.15), actions that run when you enter a zone, and **Inventory** (7.16), everything carried, grouped into areas.
 - **SCP-06** *(Direction, not a requirement yet.)* The manager will later offer a template system: a base template for all classes and class-specific templates on top of it. Hunter is the first class planned.
 
 ## 1.2 Project decisions
@@ -82,6 +88,11 @@ The project is built as real software: a written design, numbered requirements, 
 - FriendOrFoe is both a module and a separate addon built from the same shared files, so the human can use the module and give the addon to other people (D-042). The shared files are edited only in the addon's own repository and copied into this one.
 - Track has its own alert bars and does not depend on FriendOrFoe (D-046).
 - The settings window is not a module, and it calls each module's own commands where a command already applies a change properly (D-047).
+- The drawers are plain frames that hold a tab's window. Nothing of the game's frames is moved into them (D-049, D-052).
+- Chat reads the chat events itself and does not reuse the game's chat frames (D-050, D-061).
+- The pet data is copied from a fan site, is generated, and always carries its credit (D-051).
+- Zoning is a list of registered actions, not a rule editor (D-053).
+- The camp buttons live in the Inventory tab, and Inventory has its own bag slots (D-055, D-056).
 
 ## 1.3 Non-goals
 
@@ -123,6 +134,7 @@ These rules apply to every step and every file. They are stated once here and ot
 - **INV-11** User-visible text lives in one place per module so it can be reviewed and later localised.
 - **INV-12** A protected frame shall not be listed in `UISpecialFrames`. The game's panel code hides everything in that list when another panel opens, and in combat that hide of a protected frame is blocked and logged as an addon error. A plain, unprotected stand-in frame is listed instead (D-040, BAG-14). A window that is not protected may be listed itself.
 - **INV-13** The close button of a window the manager makes hides the window directly. The template's close button goes through the game's panel manager, which does nothing in combat (D-043).
+- **INV-14** A drawer, a pinned drawer or a tab window that holds protected buttons is moved, shown, hidden, re-anchored, pinned or redrawn out of combat only. A request made in combat is remembered with `ns:AfterCombat` and carried out when combat ends, and the player is told once (D-058, D-060).
 
 ---
 
@@ -144,9 +156,15 @@ These rules apply to every step and every file. They are stated once here and ot
     ├── Config/                        (the settings window and the minimap button, section 7.10: Config.lua, Panels.lua, Minimap.lua)
     ├── Textures/                      (images the addon needs: Disc.tga and Ring.tga, the Party masks)
     └── Modules/
+        ├── Drawers/                   (tenth module, section 7.11: Drawers.lua)
+        ├── Chat/                      (eleventh module, section 7.12: Chat.lua, Panel.lua)
+        ├── Objectives/                (twelfth module, section 7.13: Objectives.lua, Window.lua, ZoneQuests.lua)
+        ├── Pets/                      (thirteenth module, section 7.14: Data.lua (generated), Pets.lua, Skills.lua, Window.lua)
+        ├── Zoning/                    (fourteenth module, section 7.15: Zoning.lua, Actions.lua)
+        ├── Inventory/                 (fifteenth module, section 7.16: Inventory.lua, Tools.lua, Window.lua)
         ├── Party/                     (seventh module, section 7.7: Party.lua, Member.lua)
         ├── FriendOrFoe/               (eighth module, section 7.8: Module.lua and shared files copied in by a script)
-        ├── Track/                     (ninth module, section 7.9: Track.lua, Quests.lua, Bars.lua, Scanner.lua, Window.lua)
+        ├── Track/                     (ninth module, section 7.9: Track.lua, Quests.lua, Bars.lua, Scanner.lua, Window.lua, Info.lua)
         ├── Hunter/                    (second module, section 7.2: Hunter.lua, Ammo.lua, Pet.lua, DeadZone.lua, Macros.lua)
         ├── Layers/                    (sixth module, section 7.6: Probe.lua)
         ├── Bags/                      (fifth module, section 7.5: Bags.lua, Window.lua, Filters.lua, Pinned.lua, SellList.lua, NewItems.lua, Bank.lua)
@@ -167,6 +185,7 @@ The `Cluster/` folder is added in step 2. A `tests/` folder is added at the repo
 - **STR-07** When the human asks for an SDD change, the previous version is saved as `docs/SDD_v<old>.md` first.
 - **STR-08** `Config/` holds the settings window and the minimap button. It is listed in the `.toc` right after `Core.lua` and is not a module (CFG-01).
 - **STR-09** The files in `Modules/FriendOrFoe/` other than `Module.lua` are generated copies of the shared files in the separate repository `ggg-friendorfoe`. They carry a first line that says so and are never edited here. A script in that repository copies them (FOE-01).
+- **STR-10** `Modules/Pets/Data.lua` is generated from the Beastmaster site, carries its credit in its first lines and is never edited by hand. Updating it means reading the site again (D-051).
 
 ---
 
@@ -304,6 +323,8 @@ The first module. It replaces the default player frame, pet frame, pet bar, part
 
 **Saved data** (`ns.db.modules.Cluster`): `{ enabled = true, hideDefaults = false, showLayout = true }` for now. `showLayout` shows or hides the placeholder boxes that mark the layout areas. Settings are added to this section as each part needs them (DAT-04).
 
+**Changes in 0.20.** The Camp area (CLU-25) no longer exists. The Camp module's buttons moved into the Inventory tab (D-055, CMP-02), so the Cluster no longer reserves the 46 px column and is that much narrower, and CLU-03 no longer lists it. The action bars sit on the bottom edge of the Cluster, 58 px lower, and the player and pet areas keep their place (step 60). **CLU-28** The experience bar is the name area of the player frame: a rested bar under an earned bar, both status bars, growing from left to right behind the name, with the level there too (D-048). The earned bar and the quest bar have explicit frame levels above the frame so the earned bar draws over the rested bar.
+
 **Known limitations.** The default frames come back only after a reload when the module is disabled (MOD-03). A fixed layout will not suit every screen size and resolution. Spell and ability tooltips, cooldown text and range colouring on the new action bars are added with the action bar step.
 
 ---
@@ -373,6 +394,8 @@ The third module. It puts the camping and resting items in one row of buttons un
 
 **Saved data** (`ns.db.modules.Camp`): `{ enabled = true }` for now. Settings are added when a part needs them (DAT-04).
 
+**Changes in 0.20.** CMP-02 is replaced: the module no longer hooks the Cluster. It makes its buttons inside a holder in the Inventory window's scroll child, in an area called Camp at the top of the tab (D-055). `Camp:Attach(parent)` makes the buttons, `Camp:SetLayout(size, columns)` sets the button size and the row length, and the shown buttons are packed with no gaps. Everything else (the item lists, the secure buttons, CMP-10) is unchanged.
+
 **Known limitations.** The campfire and campsite item names come from the beta camping guides, which disagree in places, and no item IDs are known yet. The module matches by name until the scan shows the IDs. Whether the Cozy Sleeping Bag and the campsite objects are items the bags can hold, or something else, is unconfirmed. Food and drink classification by use effect is unconfirmed on this client.
 
 ---
@@ -411,6 +434,7 @@ The fifth module. It is the BagBuddy addon turned into a module and kept essenti
 - **BAG-12** The Bank button at the top left of the combined bag window opens the remembered bank, a read only window beside the bag window made of plain frames, so it opens in combat and away from the bank. It is 8 columns wide like the game's bank window and shows 10 rows, with the slots of all remembered bags in one flow, scrolling with the mouse wheel. It has a search box that dims items whose name does not contain the text, a quality coloured border, the count, the game's item tooltip on hover and Shift-click linking of the item. The footer shows the free slots and when the bank was last seen, or says the bank has never been seen. It can be moved, and Escape closes it. It cannot move, use or sell anything.
 - **BAG-13** `/ggg bags bank` opens or closes the remembered bank. `/ggg bags bank probe` prints every bag ID from -2 to 25 outside the player's own bags that has slots, with the free count and how many slots return item information, and what is remembered.
 - **BAG-14** The bag window is protected, so it is not listed in `UISpecialFrames` (INV-12). A plain frame named `GGGUIManagerBagsEscape` is listed instead. It is shown while the bag window is shown, and when the game hides it the bag window is hidden too, out of combat only. In combat Escape passes on to the game menu and the close button still works (D-040).
+- **BAG-15** The combined bag window is closed by default, and the Inventory tab has a Combined bags button that opens it (setting `hideCombined` in the Inventory module, D-057). The module's secure toggler button gets a replacement `_onclick` snippet, set out of combat, that honours the attribute `ggg-suppress`, and a `PostClick` hook opens or closes the Inventory tab, so the bag keys work for both.
 
 **Saved data** (`ns.db.modules.Bags`): `{ enabled = true, imported = false, autoSell = true, hiddenBags = {}, pinned = {}, sellList = {}, chars = {}, bagPoint = { "BOTTOMRIGHT", "UIParent", "BOTTOMRIGHT", -90, 100 } }`. A character's record in `chars` also holds `bank = { time, bags }` (BAG-11).
 
@@ -425,7 +449,8 @@ The sixth module, and for now a probe. WoW Forever moves players between layers 
 - **LAY-03** Once a second the probe scans Blizzard's frames for ones that became visible and logs their names, parents and texts, with a cap on lines per frame. A frame whose name matches the keywords is watched and its text changes are logged, up to 20 lines, to catch a countdown.
 - **LAY-04** The probe hooks, after the fact, the start function, show and hide of the game's warning frame `ShardTransferImminentFrame` and its minimize button (`hooksecurefunc` and `HookScript` only). The frame, its texts (`SHARD_TRANSFER_COUNTDOWN_MESSAGE` and related strings) and the event `SHARD_TRANSFER`, which fires after a layer change, were found with this probe. What starts the five minute warning, and whether its countdown can be read, are not known yet.
 - **LAY-05** The log keeps the last 500 lines and a second list of the 300 most important lines (keyword matches and notes), saved with the character, so busy chat cannot push the warning out. Commands: `/ggg layers probe on|off`, `note [text]` (a marker in the log), `log [n|keep|<word>]`, `clear`, `find [word]` (search the game's global names and `C_` APIs for layer words) and `inspect` (describe the warning frame).
-- **LAY-06** `C_PlayerInteractionManager.ShardTransferConfirm` is never called by the addon, because it may move the player.
+- **LAY-06** `C_PlayerInteractionManager.ShardTransferConfirm` is called only by `/ggg layers swap` (LAY-07), only because the player typed it, only out of combat, and only while the game's layer warning is showing. It never runs on its own (D-065). Called with no warning showing it did nothing, which was measured on 2026-12-02 (D-064).
+- **LAY-07** (not working when tried on 2026-12-03, see D-068) `/ggg layers swap` changes layer now. While the game's warning is showing it presses Refresh Now. Otherwise it runs the slash handler of the LayerSwap addon, the same as `/ls swap`, and says so if that addon is not loaded. It reads the layer from the server part of the ID of the first creature it can read (the target, the mouseover, the focus, then the nameplates) before the call, watches every 5 seconds for a minute and says whether the layer changed and whether the game's `SHARD_TRANSFER` event fired. The part of the ID after the server part is private to each creature since game build 71037 and is not used. Every result is written to the layers log.
 
 **Saved data** (`ns.db.modules.Layers`): `{ enabled = true, armed = false, log = {}, keep = {} }`.
 
@@ -482,8 +507,13 @@ The ninth module. It keeps a list of monsters and players the human wants to kno
 - **TRA-06** Each list entry records `lastSeen`, `lastZone` and `seen`, the number of times it was found. Only a new sighting counts, not a refresh of the same bar or one still quiet after a dismissal.
 - **TRA-07** Quests: the module reads the quest log with `C_QuestLog.GetNumQuestLogEntries`, `GetInfo` and `GetQuestObjectives` (the older quest log functions are the fallback). For each unfinished kill objective (type `monster`), it takes the monster's name from the objective text using the game's `QUEST_MONSTERS_KILLED` format. Only a monster the quest wants once is taken, because a quest that wants eight of a common monster would raise a bar for each one passed. `/ggg track quests all on` takes every kill objective. Such names are marked `source = "quest"` with the quest's title, are light blue in the window and show the quest on the bar. The list follows the quest log after `QUEST_LOG_UPDATE`, `QUEST_ACCEPTED`, `QUEST_REMOVED`, `QUEST_TURNED_IN` and entering the world: a quest name is taken off when its objective is done or the quest has left the log. Nothing is taken off while the log reads empty, which it does for a moment after login. A quest name removed by hand stays off for that quest until the From quests button is pressed. A name the human typed is never taken off by this. The setting `autoQuests` turns the automatic updates off.
 - **TRA-08** Commands: `/ggg track` opens the window. `add <name>`, `remove <name>`, `list`, `test` (a sample bar), `sound on|off`, `alerts on|off`, `quests` (read the quest log now), `quests auto on|off` and `quests all on|off`.
+- **TRA-09** The list in the window is split into areas by the `source` of each name, each under a header row that folds, and the folded state is saved in `collapsed`: monsters for quests (`quest`), rare beasts of the zone (`zone`), beasts with pet skills you lack (`petskill`) and other, which holds names the human typed or targeted. A name keeps its source when the same name is typed again, so Zoning can still take it off when the zone is left.
+- **TRA-10** A quest objective that wants a monster is read in both wordings the client uses, the count first (`0/3 Mosh'Ogg Spellcrafter slain`) and the count last. The lower case action word after the name is dropped. The Zoning module hands over the IDs of the quests of the zone (`Track.Quests.include`, not saved), and every kill objective of those quests counts however many are needed. While that set is empty, a monster a quest still wants stays on the list, so it is not taken off and put back at login (D-059).
+- **TRA-11** Clicking a name shows it in a viewing panel that takes the bottom third of the window (`Info.lua`, D-062). The left side is a 3D model, turned by dragging. The right side holds the name, level and kind and a block of details that scrolls. The details are the entry's own data (where it came from, when and where it was last seen, how many times), then, for rare beasts of the zone and for beasts added for pet skills, the Beastmaster data of the Pets module (family and role, skin, where it is found, attack speed, diet, abilities, damage modifier, NPC ID) and its credit. Other names use Questie's database through the global `LibQuestieDB` when Questie is loaded. When the name is the current target, its real level, type, family, health and reaction are added.
+- **TRA-12** The model is made from the unit when the name is the target, and from the NPC ID of the Beastmaster row or of Questie's first entry for the name otherwise. With neither, the panel says no model was found.
+- **TRA-13** Nothing is written to Questie's data, and the panel degrades without it. The panel is not protected and sits inside the tab, so it follows INV-14 only through the tab.
 
-**Saved data** (`ns.db.modules.Track`): `{ enabled = true, targets = { [lowerName] = { name, added, lastSeen, lastZone, seen, source, questID, questTitle } }, alerts = true, sound = true, duration = 30, autoQuests = true, questAll = false, questIgnored = {}, windowPoint = nil, barPoint = nil }`.
+**Saved data** (`ns.db.modules.Track`): `{ enabled = true, targets = { [lowerName] = { name, added, lastSeen, lastZone, seen, source, questID, questTitle, zone, skills } }, alerts = true, sound = true, duration = 30, autoQuests = true, questAll = false, questIgnored = {}, collapsed = {}, windowPoint = nil, barPoint = nil }`. `source` is `quest`, `zone`, `petskill` or absent for a name the human added.
 
 **Known limitations.** Not yet tried in the game. How the client words kill objectives is unconfirmed, so reading the monster's name from the text may need adjusting. A tracked name that is a common monster raises a bar for every nameplate until it is dismissed.
 
@@ -494,7 +524,7 @@ The ninth module. It keeps a list of monsters and players the human wants to kno
 The manager's own settings window and its minimap button. They are not a module, so they cannot be switched off, and they live in `Config/` (STR-08).
 
 - **CFG-01** `Config/Config.lua` is the window, `Config/Panels.lua` defines its sections and `Config/Minimap.lua` is the button. `/ggg config` opens or closes the window and `/ggg config <section>` opens that section. A section is added with `ns.Config:AddPanel(id, title, build)`, where `build(view)` puts controls in the section's view. A section looks up its module when first opened, so load order does not matter.
-- **CFG-02** The window is the game's framed window with a list of sections down the left and the chosen section's controls on the right. The sections are General (every module on or off, and the minimap button switch), Cluster, Hunter, Camp, Party, Bags, Friends and foes, Track, Layers, and About and commands. The controls are a header, a note, a checkbox, a number box and a button. Sliders and drop-down menus are not used, so the window needs only the check button, edit box and push button templates, and the checkbox is made from the game's check box images.
+- **CFG-02** The window is the game's framed window with a list of sections down the left and the chosen section's controls on the right. The sections are General (every module on or off, and the minimap button switch), Cluster, Hunter, Camp, Party, Bags, Friends and foes, Zoning, Quest objectives, Inventory, Hunter pets, Chat, Drawers, Track, Layers, and About and commands. The controls are a header, a note, a checkbox, a number box and a button. Sliders and drop-down menus are not used, so the window needs only the check button, edit box and push button templates, and the checkbox is made from the game's check box images.
 - **CFG-03** A setting that a module reads while it runs is changed directly, for example the pet alerts, the ammo counts, and the Track and foe alert switches. Where a module already has a command that applies a change properly, the control runs that command, for example the Cluster layout boxes, the dead zone, the nameplate bar and the layer probe, so each module stays the one place that knows how to apply its own setting. A setting that only applies when the game starts (a module on or off, hiding the game's frames) shows "Some changes need a reload" with a Reload UI button.
 - **CFG-04** The window is not protected, so it closes with Escape and in combat (INV-12, INV-13). It remembers its place and the last section.
 - **CFG-05** The minimap button is built the way the LibDBIcon library builds its buttons: 31 px, the same dark disc, icon and round border, parented to `Minimap` and named `LibDBIcon10_GGGUIManager`. Addons that gather minimap buttons into a tray look for that name. OneForAll's "Collect minimap buttons" gathers any child of the minimap whose name starts with `LibDBIcon10_`, whatever its size, so it picks the button up with no change on the manager's side. Left-click opens the settings window. It can be dragged around the minimap and its angle is saved. A switch in General hides it. It is the one frame whose name does not use the `GGGUIManager` prefix by design (INV-03).
@@ -502,6 +532,114 @@ The manager's own settings window and its minimap button. They are not a module,
 **Saved data** (`ns.db.config`): see section 6.
 
 **Known limitations.** Not yet tried in the game. The sections are written in one file, so a new module's section is added there. Letting each module declare its own options (section 13) would remove that.
+
+## 7.11 Module: Drawers
+
+The tenth module. A panel on the left edge of the screen and one on the right, each holding a set of tabs. The tab buttons sit at the screen edge all the time. Clicking a tab slides its drawer out with that tab's window in it, clicking it again slides it back, and clicking another tab of the same drawer swaps what it shows. Other modules add a tab with `ns.Drawers:Register{ id, title, icon, side, build, dock }`. The code is in `Modules/Drawers/Drawers.lua`.
+
+- **DRW-01** The module is registered as `Drawers` with no `classes` field (MOD-06). A drawer is a plain frame that holds the tab buttons and the open tab's window as children, and sliding moves them together (D-049). Nothing of the game's own frames is moved into it.
+- **DRW-02** Every drawer runs the full height of the screen and is 380 px wide, so a tab's window is given the whole drawer and lays itself out to fit it. A window does not set its own size or position. The drawers use the fullscreen frame strata, so nothing else shows through them. The tab buttons are 34 px, in a column on the drawer's inner edge starting 240 px below the top of the screen, clear of the minimap and the buffs. A tab's window must not be a protected frame.
+- **DRW-03** A tab registers with an id, a title for its tooltip, an icon, the side it starts on, a `build` function that returns its window the first time it opens, and an optional `dock` function called once with that window so the module can drop its own dragging and close button. The player can move a tab to the other drawer with `/ggg drawers move <id> left|right`. Which tab is open and whether the drawer is open are saved per side.
+- **DRW-04** A tab can show a short text in place of a count on its button, over the icon, with a colour (`Drawers:SetBadge(id, text, r, g, b)`). The Inventory tab uses it for the number of free slots (IVT-07).
+- **DRW-05** A drawer, a slide, a pin and a move follow INV-14. In combat a slide pauses and a request to open, close, toggle, pin or move a tab waits for the end of combat.
+- **DRW-06** Pinning (D-063). A small P beside a tab button, a right-click on the button and `/ggg drawers pin <id>` pin or unpin a tab. A pinned tab has a drawer of its own, always open, and the pinned drawers stack inwards from the screen edge in the order they were pinned, the first against the edge. The ordinary drawer and the tab buttons sit just inside the last pinned drawer. Clicking a pinned tab's button, or a hotkey that toggles it, does nothing, so a pinned tab stays open. Unpinning closes it. Pinning a tab that is open in the ordinary drawer closes the ordinary drawer. Moving a pinned tab to the other side unpins it. Pins are saved in `pins` and restored when the tab registers.
+- **DRW-07** The minimap steps aside for the right drawer (D-063). `MinimapCluster` is moved in from the right edge by the width the pinned drawers and the ordinary drawer reach in, and moves back as they go. Only the offset of its anchor changes. The anchor the game gave it is remembered and read again whenever something else has moved it, and again at login, on a layout change and on a scale change. Only a minimap anchored to the right moves, nothing is done in combat, and `/ggg drawers minimap on|off` turns it off. Buffs are not moved.
+- **DRW-08** Commands: `/ggg drawers` lists the tabs with their side, whether they are open and whether they are pinned. `left` and `right` open or close that drawer, `open <id>` opens or closes a tab, `move <id> left|right`, `pin <id>` and `minimap on|off`.
+
+**Saved data** (`ns.db.modules.Drawers`): `{ enabled = true, assign = {}, sides = { left = { active, open }, right = { active, open } }, pins = { left = {}, right = {} }, minimap = nil }`. `minimap` is on unless it is false.
+
+**Known limitations.** Not yet tried in the game. A drawer tab cannot open in combat. Each pinned drawer takes a full 380 px, and the number of pins is not limited. The pin is a letter and not an icon.
+
+---
+
+## 7.12 Module: Chat
+
+The eleventh module. Replacement chat panels in a tab of the left drawer. It does not reuse or reparent the game's chat frames. It registers the `CHAT_MSG_` events on its own frame, turns each into a line and writes it into its own scrolling message windows (D-050, D-061). The code is in `Modules/Chat/`: `Chat.lua` (module, groups, events, history, commands) and `Panel.lua` (the panels, the channels window and the copy window).
+
+- **CHT-01** The module is registered as `Chat` with no `classes` field (MOD-06). Its frames use the `GGGUIManagerChat` name prefix (INV-03).
+- **CHT-02** A message is sorted into a group, and a panel shows the groups ticked for it. The groups are say, yell, emotes, party, raid, instance and battleground, guild, officer, whispers, Battle.net whispers, general, trade, local defense, looking for group, other channels, monsters and bosses, loot, money, experience and honor and reputation and skills, system messages and game notices. A numbered channel is sorted by its base name. A message whose text the game marks secret cannot be shown and is counted.
+- **CHT-03** There are five panels, in this order by default: Chat, Channels, Local (say, yell, emotes and monsters), Loot and system (loot, money, experience, system and game notices) and Whispers (whispers and Battle.net whispers). A kind of message can be in more than one panel. A panel's name and groups are changed in the Channels window, opened by the Channels button in its header. Battle.net names are light blue and are not links, because the game's player link would whisper the wrong person.
+- **CHT-04** Game notices are the lines the game shows in the middle of the screen (`UI_INFO_MESSAGE`, yellow, and `UI_ERROR_MESSAGE`, red), such as quest accepted and quest log full. They are listened for apart from the chat events, and the group is added once to every saved panel that shows system messages. Every `print` from any addon is copied into the system group while the game's own windows are hidden, because it would otherwise go to a window nobody can see.
+- **CHT-05** Each panel header has a minimize button that folds the panel to its header and shows the number of lines that came in while it was folded, up and down buttons that swap the panel with its neighbour (its size, name, groups and lines go with it), a Copy button and the Channels button. The boundary between two open panels is dragged to change their sizes and double-clicked to reset them. The heights are read once when a drag starts. The order, the sizes (`weights`) and the folded state are saved.
+- **CHT-06** The Copy button opens a movable window with the panel's lines, taken from the history, as plain text with colours, links and icons removed, all selected and ready for Ctrl+C. The text can be edited and the edit is not kept.
+- **CHT-07** The history keeps the last 400 lines so a panel can be drawn again after its groups change. The game's own chat windows are hidden by default. The chat box is made transparent and click-through and held that way by a post-hook, and it is re-anchored under the panels. Showing them again needs a reload.
+- **CHT-08** Commands: `/ggg chat` opens or closes the tab, `edit <1 to 5>` opens a panel's channels, `stamps on|off`, `default hide|show` and `test`.
+
+**Saved data** (`ns.db.modules.Chat`): `{ enabled = true, timestamps = false, hideDefault = true, panels = { { name, groups = { [id] = true }, minimized } }, weights = {} }`, with one-time flags for migrations that moved whispers into their own panel, swapped the Local and Loot and system panels and added the game notices group.
+
+**Known limitations.** Not yet tried in the game. The format of the Battle.net whisper event arguments is a guess. The copy window copies the saved history and not what a panel's own window shows, so it can differ after a reload.
+
+---
+
+## 7.13 Module: Objectives
+
+The twelfth module. The quest objectives tracker as a tab of the left drawer. It is a copy of the game's tracker and not the game's own frame moved, because the game's tracker holds protected quest item buttons (D-052). The game's tracker is hidden outside combat and made see-through in combat, with an `OnShow` hook and a `SetAlpha` post-hook. The code is in `Modules/Objectives/`: `Objectives.lua` (reading the log), `Window.lua` (the tab) and `ZoneQuests.lua` (the zone quests dialog).
+
+- **OBJ-01** The module is registered as `Objectives` with no `classes` field (MOD-06). Its frames use the `GGGUIManagerObjectives` name prefix (INV-03). It needs the Drawers module, and without it the game's tracker stays.
+- **OBJ-02** The list shows the tracked quests, or every quest in the log with a button that switches between the two. A quest is a title and its objectives, in the game's colours: the quest in gold and a finished quest in green, each objective in white and a finished objective in green. A click opens the quest in the quest log, Shift-click links it in chat and a right-click stops tracking it. It is redrawn once a moment after the quest events.
+- **OBJ-03** A summary block under the title gives, for the whole quest log whatever the list shows: the quests carried and the limit with how many are free (red when none are free and yellow at three or fewer), how many are tracked and how many are ready to turn in, how many the log files under the zone and how many under other zones, and how many have a marker on the map. The limit comes from `C_QuestLog.GetMaxNumQuestsCanAccept` and falls back to 25.
+- **OBJ-04** A Ready to turn in list sits under the summary. Each finished quest is a row with its name, the experience it is worth and the zone where it is turned in. The total experience is in the title bar. The zone is taken from the game's quest waypoint (`C_QuestLog.GetNextWaypoint`) and, failing that, from a marker on the map the player is on. When neither answers the row says location unknown. A click opens the quest. At most six rows show, with a count of the rest.
+- **OBJ-05** A quest that gives an item to use gets a secure icon in a strip under the header, from `GetQuestLogSpecialItemInfo`, with its cooldown. Using an item is protected, so the strip is brought up to date out of combat only (INV-14).
+- **OBJ-06** (not tested, see D-068) A quest row shows which party members also have the quest, from `C_QuestLog.IsUnitOnQuest` (the older global is the fallback): the name for one member, a count for more, with every name in the tooltip. A party of up to four is checked and a raid is not. The game only knows a member's log after that member's client has shared it.
+- **OBJ-07** The Zone quests button, and `/ggg objectives zone`, open a dialog of every quest Questie lists for the zone the player is in, read from Questie's journey data and its own rules for what can be done. The quests are grouped as ready to turn in, in progress, available, completed and not available yet, with the last two folded by default and the folded state saved in `zoneCollapsed`. A row's tooltip gives the level, the state and who starts the quest. Without Questie, or while Questie is still building its list, the dialog says so.
+- **OBJ-08** Commands: `/ggg objectives` opens or closes the tab, `all` and `tracked` choose the list, `zone` opens the zone quests dialog and `default hide|show` controls the game's tracker.
+
+**Saved data** (`ns.db.modules.Objectives`): `{ enabled = true, hideDefault = true, showAll = false, zoneCollapsed = {} }`.
+
+**Known limitations.** Not yet tried in the game, apart from the summary and the turn in list, which the human found good. The quest waypoint call returned nothing on the human's client, so the turn in zone reads location unknown until Questie's turn in data is used for it. The zone quests dialog depends on Questie's module names and is untested.
+
+---
+
+## 7.14 Module: Pets
+
+The thirteenth module. A database of the hunter pets, in a tab of the right drawer. The data was read from Beastmaster (beastmaster.io/forever), a fan project, on 2026-11-30 (site version v1.39.599). It is copied data, generated into `Data.lua`, and always carries its credit (D-051). The code is in `Modules/Pets/`: `Data.lua`, `Pets.lua` (reading the rows, searching, the commands), `Skills.lua` (what the hunter knows) and `Window.lua`.
+
+- **PET-01** The module is registered as `Pets` with no `classes` field (MOD-06). Its frames use the `GGGUIManagerPets` name prefix (INV-03). It is useful to hunters and is not limited to them.
+- **PET-02** Each pet is one row of fields separated by a pipe: NPC ID, rarity (normal, rare or elite), name, level or level range, skin, where it is found, attack speed, diet as two letter codes, and the abilities it knows. Each family has its role, damage modifier, diet and its own ability. The rows are read into tables the first time they are needed.
+- **PET-03** The window lists the families and the pets, with a search by name, zone, skin or ability and an option to show only pets that can be tamed at the hunter's level. The window, the settings window and `/ggg pets credits` all show the credit. WoW cannot open a browser, so the address is shown in a read-only box to copy with Ctrl+C.
+- **PET-04** `Pets:RareNamesIn(zone)` gives the names of the rare pets found in a zone. A pet's zone can carry a note in brackets or a place before the zone, so both forms are matched. The Zoning module uses it.
+- **PET-05** Skills (`Skills.lua`, D-066). The abilities a hunter has learned are read from the spell book, from the spell book of the pet that is out and from the Beast Training window each time it opens, and saved as the highest rank seen for each ability. Only abilities named in the data are kept, and the speed notes (faster attack, slower attack) are not abilities. `Pets:SkillBeastsIn(zone, level)` gives the beasts of the zone that can be tamed at that level and know an ability the hunter does not, or knows only at a lower rank, with up to two beasts for each missing ability, preferring beasts that teach several and then those nearest the level. Until something has been read it returns nothing and the reason, and never every beast.
+- **PET-06** Commands: `/ggg pets` opens or closes the tab, `/ggg pets <text>` opens it with a search, `credits` prints the source and `skills` prints what was read, where from, and which beasts the current zone would add.
+
+**Saved data** (`ns.db.modules.Pets`): `{ enabled = true, tameable = false, skills = { [lowerAbilityName] = rank }, skillsFrom = { [source] = date } }`, with the window's own settings.
+
+**Known limitations.** Not yet tried in the game. The data stays as it was read and is updated only by reading the site again. It lists no terms for reuse, so it is for personal use, and the owner of the site is to be asked before the addon goes to others. Where the game keeps the pet skills a hunter has learned is unconfirmed, which is why the skills are read from three places.
+
+---
+
+## 7.15 Module: Zoning
+
+The fourteenth module. A set of actions that run when the player moves into a new zone (D-053). An action is registered with `Zoning:RegisterAction{ id, label, description, default, available, run, undo }`, is switched on or off in the settings window, and runs once on a new zone with the zone, the zone before and the reason (`login`, `zone` or `manual`). The zone is read with `GetRealZoneText`. The code is in `Modules/Zoning/`: `Zoning.lua` (the registry and the commands) and `Actions.lua` (the actions).
+
+- **ZON-01** The module is registered as `Zoning` with no `classes` field (MOD-06). It runs its actions at login, a moment after the world has loaded, and on every new zone. An action that needs another module says so with `available`, and the settings window shows the reason.
+- **ZON-02** `trackRares`, on by default: the rare beasts that live in the zone, from the Pets data, are added to the Track list with the source `zone`, and the ones added for the zone before are taken off. A name already on the list, whatever its source, is left alone and is never taken off by this.
+- **ZON-03** `trackQuests`, on by default: the quests of the zone are put on the game's quest tracker and the quests of other zones are taken off it. Nothing is abandoned. A quest is of the zone when the quest log files it under the zone, or when `C_QuestLog.GetQuestsOnMap` lists it for the map the player is on. The set of those quests is then given to the Track module so that every kill objective of them counts (TRA-10), and the action prints one line with the number of quests of the zone, of monsters wanted and of monsters added. At login it waits 6 seconds, and it tries again a few times while the quest log is still empty.
+- **ZON-04** `trackPetSkills`, off by default and for hunters only: the beasts of the zone that can be tamed at the hunter's level and know a pet ability the hunter lacks are added to the Track list with the source `petskill`, the ones added for the zone before are taken off, and names the human typed, took from quests or got as rare beasts are never touched (PET-05, D-066). It says so and adds nothing until the hunter's pet skills have been read.
+- **ZON-05** Commands: `/ggg zoning` shows the zone and which actions are on, `run` runs the actions for this zone now, `on|off <id>` switches an action and `quests` prints what the quest action sees and what it would do, with, for every quest in the log, each objective as the game gives it and the monster name read from it.
+
+**Saved data** (`ns.db.modules.Zoning`): `{ enabled = true, actions = { [id] = true or false } }`. An action with no saved value uses its default.
+
+**Known limitations.** Not yet tried in the game, apart from the quest monsters reaching the Track list, which the human's log showed. Taking quests off the game's tracker includes quests the human tracked by hand. How well the map marker call works on this client is not confirmed.
+
+---
+
+## 7.16 Module: Inventory
+
+The fifteenth module. Everything the player carries, grouped into areas, in a tab of the right drawer. Where an item sits in the bags does not matter. Every item is one button, there are no empty slots, and each item lands in one area (D-054). It sits beside the Bags module and changes nothing in the bags, so the two can run together. The code is in `Modules/Inventory/`: `Inventory.lua` (reading the bags, the areas, the commands), `Tools.lua` (the tradeskill tool list) and `Window.lua`.
+
+- **IVT-01** The module is registered as `Inventory` with no `classes` field (MOD-06). Its frames use the `GGGUIManagerInventory` name prefix (INV-03).
+- **IVT-02** The areas, from the top down, are Camp (the Camp module's buttons, D-055), quest items, consumables, weapons and armor, ammo, tradeskill tools, trade goods, other, junk (grey items) and Bags (the bag slots themselves). An item goes to the first area it fits. Each area has a setting for whether it is shown, grid or list, the sort (by name for now), the icon size and whether it is folded.
+- **IVT-03** Ammo and Bags are pinned in a strip along the bottom of the tab, Ammo above Bags, outside the scrolling list, and the list ends above the strip (D-067). The pinned areas have their own parent frames inside the strip because a scroll child clips its children.
+- **IVT-04** Item buttons are secure buttons. A right-click uses the item with a `/use bag slot` macro, and the other clicks go to the game's own handler so pickup, splitting and links work. While a spell waits for a target, a left-click targets the item (D-058). The tab is not redrawn in combat and is drawn when combat ends (INV-14).
+- **IVT-05** The Bags area holds a button for the backpack and for each bag slot, showing free slots. A bag is dropped on a slot to equip it and a click picks one up, using `PutItemInBag`, `PutItemInBackpack` and `PickupBagFromSlot`. The game's own bag bar is hidden, like the chat windows, with an `OnShow` hook (D-056). The game's buttons are not moved or reparented.
+- **IVT-06** The tab opens and closes along with the bags, whether they are opened by a key, a vendor window or the Bags module's toggler (setting `openWithBags`). A row at the top shows the money carried in the usual coin colours. The Combined bags button opens the combined bag window, which is closed by default (BAG-15).
+- **IVT-07** The tab's icon in the drawer shows the number of free slots over the bag icon (DRW-04). Quiver and ammo bags are not counted and a reagent bag is.
+- **IVT-08** Tradeskill tools are listed by name and by pattern in `Tools.lua`, plus the item type for fishing poles. The names are written from memory of the game and are not checked against this client, so a missing tool is added to that file. `/ggg inventory tools` lists the tools found in the bags.
+- **IVT-09** Commands: `/ggg inventory` opens or closes the tab, `area <id> show|hide|grid|list`, `tools`, `withbags on|off`, `combined hide|show` and `bagbar hide|show`.
+
+**Saved data** (`ns.db.modules.Inventory`): `{ enabled = true, areas = { [id] = { shown, mode, sort, collapsed, iconSize, split } }, iconSize = 34, markEquipped = true, hideBagBar = true, openWithBags = true, hideCombined = true }`.
+
+**Known limitations.** Not yet tried in the game, apart from the bag key opening the tab. The tab shows stale slots during a fight. Left-click targeting with a spell is only partly covered. Bags stays the one that sells junk, pins items and remembers the bank until Inventory does those too.
 
 ---
 
@@ -512,6 +650,7 @@ The manager's own settings window and its minimap button. They are not a module,
 - **CMD-03** `/ggg modules` lists registered modules and whether each is on.
 - **CMD-04** Unknown input prints one line pointing to `/ggg help`.
 - **CMD-05** Module sub-commands (`/ggg <name> ...`) are added by modules through `ns:RegisterCommand(name, handler, helpText)` (MOD-05). `/ggg help` lists every registered sub-command with its help text. The handler gets the rest of the line as one string. A name that is already taken is a programming error and fails loudly at load.
+- **CMD-06** The commands of the modules added in 0.20 are `/ggg drawers`, `/ggg chat`, `/ggg objectives`, `/ggg pets`, `/ggg zoning` and `/ggg inventory`, and `/ggg layers swap`. Each is listed in its module's section and in `/ggg help`.
 
 ---
 
@@ -742,6 +881,87 @@ Use these **one at a time**. Each block gives the prompt, the requirements cover
 **Acceptance:** `/ggg config` opens the window with every section. Changes apply or ask for a reload. The minimap button opens the window and can be dragged, hidden and gathered into OneForAll's tray.
 **Demo:** open each section and change a setting, turn the minimap button off and on, and turn on OneForAll's "Collect minimap buttons".
 
+## Step 27: Drawers module
+
+**Read:** 2, 7.11.
+**Status:** done, awaiting a check in the game (recorded as steps 47 and 70 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Drawers` module in `Modules/Drawers/` with a drawer on each edge, tab buttons, sliding and a `Register` function for other modules. Add the file to the `.toc`.
+**Covers:** DRW-01 to DRW-05, INV-14.
+**Acceptance:** two drawers slide in and out from the screen edges, tabs swap what a drawer shows, a request in combat waits for the end of combat, and the open tab is remembered after a reload.
+**Demo:** `/ggg drawers`, `/ggg drawers open chat`, click another tab, then `/reload`.
+
+## Step 28: Chat module
+
+**Read:** 2, 7.11, 7.12.
+**Status:** done, awaiting a check in the game (recorded as steps 48, 49, 66, 71 and 72 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Chat` module in `Modules/Chat/` with replacement chat panels in a drawer tab, the groups, the Channels window, folding, reordering, resizing, game notices and the copy window. Add the files to the `.toc`.
+**Covers:** CHT-01 to CHT-08.
+**Acceptance:** the five panels fill as chat arrives, each can be folded, moved, resized and copied from, and a quest accepted or a full quest log shows in Loot and system.
+**Demo:** `/ggg chat test`, whisper yourself, fold a panel, drag a boundary and press Copy.
+
+## Step 29: Pets module
+
+**Read:** 2, 7.11, 7.14.
+**Status:** done, awaiting a check in the game (recorded as steps 50 and 77 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Pets` module in `Modules/Pets/` with the generated Beastmaster data and its credit, the window, the search and the skills reading. Add the files to the `.toc`.
+**Covers:** PET-01 to PET-06, STR-10.
+**Acceptance:** the window lists the families and pets and searches them, the credit shows in three places, and `/ggg pets skills` prints what was read from the spell book and Beast Training.
+**Demo:** `/ggg pets`, `/ggg pets credits`, open Beast Training and run `/ggg pets skills`.
+
+## Step 30: Objectives module
+
+**Read:** 2, 7.11, 7.13.
+**Status:** done, awaiting a check in the game (recorded as steps 52, 69, 73 and 80 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Objectives` module in `Modules/Objectives/` with the quest list, the summary block, the ready to turn in list, the quest item strip, the party indicator and the zone quests dialog. Add the files to the `.toc`.
+**Covers:** OBJ-01 to OBJ-08.
+**Acceptance:** the tab lists the tracked quests with the summary and the turn in list, a quest item can be used from the strip, a party member on the same quest is named, and the zone quests dialog lists the zone's quests by state.
+**Demo:** `/ggg objectives`, finish a quest objective, group with someone who shares a quest and press Zone quests.
+
+## Step 31: Zoning module
+
+**Read:** 2, 7.9, 7.14, 7.15.
+**Status:** done, awaiting a check in the game (recorded as steps 54, 67, 75 and 77 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Zoning` module in `Modules/Zoning/` with the action registry and the actions `trackRares`, `trackQuests` and `trackPetSkills`. Add the files to the `.toc`.
+**Covers:** ZON-01 to ZON-05, TRA-10.
+**Acceptance:** entering a zone adds its rare beasts and the monsters its quests want to the Track list and puts its quests on the quest tracker, and leaving takes them off again without touching names typed by hand.
+**Demo:** `/ggg zoning`, enter another zone, `/ggg zoning quests`.
+
+## Step 32: Inventory module
+
+**Read:** 2, 7.3, 7.5, 7.11, 7.16.
+**Status:** done, awaiting a check in the game (recorded as steps 51, 55, 57 to 65, 71 and 72 in `docs/PROGRESS.md`).
+**Prompt:** Add the `Inventory` module in `Modules/Inventory/` with the areas, secure item buttons, the Camp area, the Bags area, the pinned strip, the money row and the free slot count, and move the Camp buttons into it. Add the files to the `.toc`.
+**Covers:** IVT-01 to IVT-09, BAG-15, CMP-02, CLU-25 (superseded).
+**Acceptance:** the tab groups every item, a right-click uses it, the Camp buttons are at the top, Ammo and Bags are pinned at the bottom, and the tab opens with the bag key.
+**Demo:** `/ggg inventory`, press the bag key, right-click a food item, drop a bag on a bag slot.
+
+## Step 33: Track areas and the viewing panel
+
+**Read:** 2, 7.9, 7.14.
+**Status:** done, awaiting a check in the game (recorded as steps 69, 74 and 75 in `docs/PROGRESS.md`).
+**Prompt:** Split the Track window into areas by source and add the viewing panel in the bottom third, with the 3D model and the details from Beastmaster and Questie. Add `Info.lua` to the `.toc`.
+**Covers:** TRA-09 to TRA-13.
+**Acceptance:** the list shows its areas and folds them, and a click on a name shows its model and details in the panel.
+**Demo:** `/ggg track`, click a rare beast, then target a monster and click its name.
+
+## Step 34: Layer swap command
+
+**Read:** 2, 7.6.
+**Status:** done, awaiting a check in the game (recorded as step 76 in `docs/PROGRESS.md`).
+**Prompt:** Add `/ggg layers swap`, which presses Refresh Now while the game's warning is showing and otherwise asks the LayerSwap addon, and reports whether the layer changed.
+**Covers:** LAY-06, LAY-07.
+**Acceptance:** with the warning showing, the command presses Refresh Now. Without it and with LayerSwap loaded, it runs `/ls swap` and reports the layer before and after.
+**Demo:** target a creature, run `/ggg layers swap`, and read `/ggg layers log keep`.
+
+## Step 35: Drawer pins and the minimap
+
+**Read:** 2, 7.11.
+**Status:** done, awaiting a check in the game (recorded as steps 78 and 79 in `docs/PROGRESS.md`).
+**Prompt:** Add pinning to the drawer tabs, stacked inwards in the order pinned, and move the minimap in from the right edge so the right drawer does not cover it.
+**Covers:** DRW-06, DRW-07, DRW-08.
+**Acceptance:** a pinned tab stays open, pinned tabs stack inwards in the order pinned and the minimap stays in view.
+**Demo:** pin two tabs on the right, open the ordinary drawer, then `/ggg drawers minimap off`.
+
 ## Step 9 onward
 
 Not defined in detail. Candidates: paging for bar 1 and key bindings on the new buttons. Each step is written after the previous one has been tested in the game.
@@ -781,6 +1001,7 @@ For the shell and for every later feature:
 - There are no modules until step 2, so the addon does nothing visible beyond `/ggg`.
 - No automated tests exist until a module has pure logic to test.
 - The target client's API may differ from the reference source in places, so each new API call is checked in game.
+- The six modules added in 0.20 and the changes to Track and Layers have not been tried in the game, except where their sections say so.
 
 ---
 

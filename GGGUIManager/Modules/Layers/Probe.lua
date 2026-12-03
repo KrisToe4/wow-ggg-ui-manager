@@ -10,6 +10,7 @@ local addonName, ns = ...
 -- /ggg layers note text   put a marker in the log, for example when the warning shows.
 -- /ggg layers log [n]     print the last n log lines (default 30). The log is saved with the character.
 -- /ggg layers find [word] search the game's global names and C_ APIs for layer related words.
+-- /ggg layers swap        change layer now: Refresh Now while the game's warning shows, else /ls swap (see Swap below).
 
 local Layers = {}
 ns:RegisterModule("Layers", Layers)
@@ -427,6 +428,128 @@ local function Inspect()
 end
 
 ---------------------------------------------------------------------
+-- /ggg layers swap: change layer now
+---------------------------------------------------------------------
+-- What the game does, measured with the LayerSwap addon's notes and with this probe: a layer change happens when a player
+-- joins the group of someone who stands on another layer, or when the game's own warning is answered with Refresh Now.
+-- Calling C_PlayerInteractionManager.ShardTransferConfirm with no warning showing does nothing (tested, 2026-12-02: the
+-- game answered and the layer did not change). So this command does one of two things, only because you typed it:
+--   1. While the game's layer warning is showing, it presses Refresh Now for you (ShardTransferConfirm).
+--   2. Otherwise it asks the LayerSwap addon to find a host and swap you, the same as typing /ls swap. LayerSwap does the
+--      asking, the joining and the leaving. Without LayerSwap there is no way to start a swap from here.
+-- Either way it then watches your layer for a minute and says whether it changed.
+
+-- The layer a creature stands on, read from its ID: Creature-0-serverID-instanceID-zoneUID-npcID-spawn. LayerSwap
+-- measured that the server part is the layer (the zoneUID is a number of the creature's own since game build 71037). It
+-- comes from the first creature the game lets us read: your target, mouseover, focus, then the nameplates around you.
+local function LayerNow()
+    local units = { "target", "mouseover", "focus" }
+    for index = 1, 30 do units[#units + 1] = "nameplate" .. index end
+    for _, unit in ipairs(units) do
+        local ok, exists = pcall(UnitExists, unit)
+        if ok and exists and not IsSecret(exists) then
+            local okGuid, guid = pcall(UnitGUID, unit)
+            if okGuid and type(guid) == "string" and not IsSecret(guid) and guid:find("^Creature%-") then
+                local _, _, server, instance = strsplit("-", guid)
+                if server and server ~= "" then return server, unit, instance end
+            end
+        end
+    end
+    return nil
+end
+
+-- Looks at the layer every few seconds for a minute and says whether it changed.
+local function WatchSwap(before)
+    local seen = false
+    local listener = CreateFrame("Frame")
+    pcall(listener.RegisterEvent, listener, "SHARD_TRANSFER")
+    listener:SetScript("OnEvent", function()
+        seen = true
+        Record("SWAP the game's SHARD_TRANSFER event fired", true)
+    end)
+    local finished = false
+    local function Finish()
+        finished = true
+        listener:UnregisterAllEvents()
+    end
+    local last = 12
+    for tick = 1, last do
+        C_Timer.After(tick * 5, function()
+            if finished then return end
+            local now = LayerNow()
+            if now and before and now ~= before then
+                Finish()
+                Record(("SWAP layer changed: %s -> %s"):format(before, now), true)
+                print(ns.PREFIX .. ("layers: you changed layer (%s to %s)%s."):format(before, now,
+                    seen and ", and the game's SHARD_TRANSFER event fired" or ""))
+            elseif tick == last then
+                Finish()
+                local detail = (not before and "There was no creature to read before the swap, so there is nothing to compare with.")
+                    or (not now and "No creature was in reach to read afterwards.")
+                    or ("Creatures near you are still on layer " .. now .. ".")
+                Record("SWAP no layer change seen. " .. detail, true)
+                print(ns.PREFIX .. "layers: no layer change seen in a minute. " .. detail
+                    .. (seen and " The game's SHARD_TRANSFER event did fire, so look again, it may have moved you." or ""))
+            end
+        end)
+    end
+end
+
+local function Swap()
+    if InCombatLockdown() then
+        print(ns.PREFIX .. "layers: not in combat. Try again when the fight is over.")
+        return
+    end
+    local before, from = LayerNow()
+    print(ns.PREFIX .. (before and ("layers: you are on layer %s (read from your %s)."):format(before, from)
+        or "layers: no creature in reach to read your layer from. Target or mouse over one if you want a before and after."))
+
+    local warning = _G.ShardTransferImminentFrame
+    local warned = type(warning) == "table" and warning.IsShown and warning:IsShown()
+    local api = _G.C_PlayerInteractionManager
+    local confirm = type(api) == "table" and api.ShardTransferConfirm
+    if warned and type(confirm) == "function" then
+        -- 1. The game's warning is up: this is the Refresh Now button.
+        Record("SWAP Refresh Now with /ggg layers swap (the game's warning is showing, layer " .. tostring(before) .. ")", true)
+        local ok, a = pcall(confirm)
+        Record(("SWAP ShardTransferConfirm returned %s, %s"):format(tostring(ok), ShortText(a)), true)
+        if ok then
+            print(ns.PREFIX .. "layers: pressed Refresh Now for you. Watching for the change for a minute.")
+            WatchSwap(before)
+        else
+            print(ns.PREFIX .. "layers: the game refused: " .. tostring(a))
+        end
+        return
+    end
+
+    -- 2. No warning: LayerSwap finds a host.
+    local handler = _G.SlashCmdList and _G.SlashCmdList["LAYERSWAP"]
+    if type(handler) ~= "function" then
+        print(ns.PREFIX .. "layers: the game has no swap to confirm right now, and the LayerSwap addon is not loaded. A swap needs one of them: the game's warning with its Refresh Now, or a host from LayerSwap.")
+        return
+    end
+    -- LayerSwap holds a request without a word in chat when you are in a group, or when it has not read your layer yet
+    -- (it needs a creature to read, so it only asks again after you target or mouse over one). Say so here.
+    if IsInGroup() then
+        print(ns.PREFIX .. "layers: you are in a group. LayerSwap will not swap while you are grouped, leave the group first.")
+        return
+    end
+    if not before then
+        print(ns.PREFIX .. "layers: no creature to read your layer from, so LayerSwap will hold the request. Target or mouse over any NPC, wait a few seconds, then type this again.")
+    end
+    Record("SWAP asked LayerSwap with /ggg layers swap (layer " .. tostring(before) .. ")", true)
+    print(ns.PREFIX .. "layers: asking LayerSwap for a swap (this is /ls swap). Watching your layer for a minute.")
+    local ok, err = pcall(handler, "swap")
+    if not ok then
+        print(ns.PREFIX .. "layers: LayerSwap failed: " .. tostring(err))
+        return
+    end
+    -- LayerSwap's own one-line status, so what it did or why it waits shows in chat
+    C_Timer.After(1, function() pcall(handler, "status") end)
+    WatchSwap(before)
+end
+
+---------------------------------------------------------------------
 -- /ggg layers
 ---------------------------------------------------------------------
 ns:RegisterCommand("layers", function(rest)
@@ -472,6 +595,9 @@ ns:RegisterCommand("layers", function(rest)
         print(ns.PREFIX .. "probe log cleared.")
     elseif word == "find" then
         Find(arg ~= "" and arg:lower() or nil)
+    elseif word == "swap" then
+        local ok, err = pcall(Swap)
+        if not ok then print(ns.PREFIX .. "swap failed: " .. tostring(err)) end
     elseif word == "inspect" then
         local ok, err = pcall(Inspect)
         if not ok then print(ns.PREFIX .. "inspect failed: " .. tostring(err)) end
@@ -484,5 +610,6 @@ ns:RegisterCommand("layers", function(rest)
         print("  /ggg layers clear   empty the log")
         print("  /ggg layers find [word]   search the game's names and C_ APIs for layer words")
         print("  /ggg layers inspect   read the shard transfer warning frame, its text and its functions")
+        print("  /ggg layers swap   change layer now: Refresh Now if the game's warning is up, else asks the LayerSwap addon")
     end
-end, "probe on | off, note, log, clear, find (layer refresh warning probe)")
+end, "swap (change layer now), probe on | off, note, log, clear, find")

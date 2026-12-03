@@ -124,6 +124,15 @@ function Track:Enable()
         self.Quests:Start()
     end)
     if not ok then print(ns.PREFIX .. "Track failed to start: " .. tostring(err)) end
+    -- The window becomes a tab in the right-hand drawer when the Drawers module is running.
+    if ns.Drawers then
+        local window = self.Window
+        ns.Drawers:Register({
+            id = "track", title = "Tracking", icon = "Interface\\Icons\\Ability_Tracking", side = "right",
+            build = function() return window:GetFrame() end,
+            dock = function(frame) window:Dock(frame) end,
+        })
+    end
 end
 
 -- The scanner's events cannot be taken back while playing.

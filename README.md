@@ -6,7 +6,7 @@ The addon is a small shell with a module system. Features are added one module a
 
 ## Status
 
-Version 0.7.0. The shell loads, owns the saved data and answers `/ggg`. The first module, Cluster, adds a player frame in a compact layout at the bottom centre of the screen. Blizzard's own frames stay visible unless you turn hiding on.
+Many modules are in (Cluster, Hunter, Camp, Party, FriendOrFoe, Track, Bags, Layers, Drawers, Chat, Objectives, Pets, Zoning, Inventory and the settings window). Not everything has been tried in the game. `docs/PROGRESS.md` lists what the human confirmed and what is still untested. Blizzard's own frames stay visible unless you turn hiding on.
 
 ## Documents
 

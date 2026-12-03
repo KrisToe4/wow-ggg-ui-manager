@@ -2,7 +2,8 @@ local addonName, ns = ...
 local Track = ns.Track
 
 -- The tracking window: a box to type the name of a monster or player and add it, and the list of everything tracked.
--- Each row shows when and where that name was last seen. Click a row to select it, then Remove takes it off the list.
+-- Each row shows when and where that name was last seen. Click a row to select it and see it in the viewing panel in the
+-- bottom third of the window (Info.lua). Remove takes the selected name off the list.
 -- "Add target" adds the name of whatever you have targeted. It is made from the game's own window, scroll list and
 -- button templates, the same way the FriendOrFoe module makes its Foes window, so it looks like the rest of the game's
 -- windows. Nothing of the game's windows is changed.
@@ -10,10 +11,19 @@ local Track = ns.Track
 local Window = {}
 Track.Window = Window
 
-local WIDTH, HEIGHT = 340, 400
+local WIDTH, HEIGHT = 380, 400 -- the width is the drawers' width, the height is only used when the window floats
+Window.WIDTH, Window.HEIGHT = WIDTH, HEIGHT
 local ROW_HEIGHT = 20
 
-local frame, editBox, scrollBox
+-- The list is split into areas. Each has a header row you can click to fold it. An entry belongs to the area of its source.
+local AREAS = {
+    { id = "quest", title = "Monsters for quests", match = function(entry) return entry.source == "quest" end },
+    { id = "rare", title = "Rare beasts of the zone", match = function(entry) return entry.source == "zone" end },
+    { id = "skill", title = "Beasts with pet skills you lack", match = function(entry) return entry.source == "petskill" end },
+    { id = "other", title = "Other", match = function() return true end }, -- typed names, targets, anything else
+}
+
+local frame, editBox, scrollBox, infoPanel
 local selected -- the key of the selected row
 local refreshQueued = false
 
@@ -35,18 +45,32 @@ end
 ---------------------------------------------------------------------
 local function OnRowClick(self)
     if not self.data then return end
+    if self.data.header then
+        Track.db.collapsed = Track.db.collapsed or {}
+        Track.db.collapsed[self.data.area] = not Track.db.collapsed[self.data.area] or nil
+        Window:Draw()
+        return
+    end
     selected = self.data.key
     Window:Redraw()
+    -- The viewing panel opens beside the window for the clicked name.
+    if Track.Info and self.data.entry then Track.Info:Show(self.data.entry) end
 end
 
 local function OnRowEnter(self)
     local data = self.data
-    if not data then return end
+    if not data or data.header then return end
     local entry = data.entry
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(entry.name, 1, 0.82, 0)
     if entry.source == "quest" then
         GameTooltip:AddLine("From the quest " .. tostring(entry.questTitle or "?"), 0.6, 0.85, 1)
+    end
+    if entry.source == "zone" then
+        GameTooltip:AddLine("A rare beast of " .. tostring(entry.zone or "this zone"), 0.55, 1, 0.55)
+    end
+    if entry.source == "petskill" then
+        GameTooltip:AddLine("Knows pet skills you lack: " .. tostring(entry.skills or "?"), 1, 0.7, 0.35, true)
     end
     local when = Ago(entry.lastSeen)
     if when then
@@ -85,10 +109,29 @@ local function InitRow(rowButton, data)
         rowButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
     rowButton.data = data
+    if data.header then
+        -- An area's header row: a fold mark, the area's name and how many names it holds.
+        rowButton.gggName:SetWidth(WIDTH - 60)
+        rowButton.gggName:SetText(("%s %s  |cff999999%d|r"):format(data.folded and "+" or "-", data.title, data.count))
+        rowButton.gggName:SetTextColor(1, 1, 1)
+        rowButton.gggSeen:SetText("")
+        rowButton.gggSelected:Hide()
+        return
+    end
+    rowButton.gggName:SetWidth(150)
     local entry = data.entry
     rowButton.gggName:SetText(entry.name)
     -- Names that came from a quest are light blue, the ones you typed are gold.
-    if entry.source == "quest" then rowButton.gggName:SetTextColor(0.6, 0.85, 1) else rowButton.gggName:SetTextColor(1, 0.82, 0) end
+    -- Names from the Zoning module's rare beasts of the zone are light green.
+    if entry.source == "quest" then
+        rowButton.gggName:SetTextColor(0.6, 0.85, 1)
+    elseif entry.source == "zone" then
+        rowButton.gggName:SetTextColor(0.55, 1, 0.55)
+    elseif entry.source == "petskill" then
+        rowButton.gggName:SetTextColor(1, 0.7, 0.35)
+    else
+        rowButton.gggName:SetTextColor(1, 0.82, 0)
+    end
     local when = Ago(entry.lastSeen)
     if when then
         rowButton.gggSeen:SetText(when .. (entry.lastZone and (", " .. entry.lastZone) or ""))
@@ -144,6 +187,7 @@ local function RemoveSelected()
     Track:Remove(entry.name)
     print(ns.PREFIX .. ("stopped tracking %s."):format(entry.name))
     selected = nil
+    if Track.Info then Track.Info:Clear() end
     Window:Draw()
 end
 
@@ -152,10 +196,38 @@ end
 ---------------------------------------------------------------------
 function Window:Draw()
     if not frame or not frame:IsShown() then return end
-    if selected and not Track.db.targets[selected] then selected = nil end
-    local list = Track:Sorted()
+    if selected and not Track.db.targets[selected] then
+        selected = nil
+        if Track.Info then Track.Info:Clear() end
+    end
+    local sorted = Track:Sorted()
+    -- Sort each name into its area, then lay the areas out top to bottom, each under its header.
+    local groups = {}
+    for _, area in ipairs(AREAS) do groups[area.id] = {} end
+    for _, row in ipairs(sorted) do
+        for _, area in ipairs(AREAS) do
+            if area.match(row.entry) then
+                local group = groups[area.id]
+                group[#group + 1] = row
+                break
+            end
+        end
+    end
+    local collapsed = Track.db.collapsed or {}
+    local list = {}
+    for _, area in ipairs(AREAS) do
+        local group = groups[area.id]
+        if #group > 0 then
+            local folded = collapsed[area.id] == true
+            list[#list + 1] = { header = true, area = area.id, title = area.title, count = #group, folded = folded,
+                key = "~header:" .. area.id }
+            if not folded then
+                for _, row in ipairs(group) do list[#list + 1] = row end
+            end
+        end
+    end
     scrollBox:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition)
-    if frame.SetTitle then frame:SetTitle(("Tracking (%d)"):format(#list)) end
+    if frame.SetTitle then frame:SetTitle(("Tracking (%d)"):format(#sorted)) end
 end
 
 -- A new sighting can change the list many times a second, so redraws are batched.
@@ -166,6 +238,18 @@ function Window:Refresh()
         refreshQueued = false
         Window:Draw()
     end)
+end
+
+-- A third of the window is the viewing panel, and the list takes the rest.
+function Window:Relayout()
+    if not (frame and infoPanel) then return end
+    local height = math.max(110, math.floor(frame:GetHeight() / 3))
+    infoPanel:SetHeight(height)
+    if frame.Inset then
+        frame.Inset:ClearAllPoints()
+        frame.Inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 11, -84)
+        frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 36 + height + 4)
+    end
 end
 
 -- Draws the visible rows again, for example after a row was selected.
@@ -271,6 +355,15 @@ local function Build()
     removeButton:SetText("Remove")
     removeButton:SetScript("OnClick", RemoveSelected)
 
+    -- The bottom third of the window is the viewing panel for the selected name. The list ends above it.
+    if Track.Info then
+        infoPanel = Track.Info:Attach(frame)
+        infoPanel:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 11, 36)
+        infoPanel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 36)
+        frame:SetScript("OnSizeChanged", function() Window:Relayout() end)
+        Window:Relayout()
+    end
+
     frame:SetScript("OnShow", function()
         if SOUNDKIT then PlaySound(SOUNDKIT.IG_CHAT_EMOTE_BUTTON) end
         Window:Draw()
@@ -282,14 +375,40 @@ local function Build()
     tinsert(UISpecialFrames, "GGGUIManagerTrackFrame")
 end
 
-function Window:Toggle()
+-- The window, made the first time it is asked for. Returns nil when it could not be made.
+function Window:GetFrame()
     if not frame then
         local ok, err = pcall(Build)
         if not ok then
             frame = nil
             print(ns.PREFIX .. "could not make the track window: " .. tostring(err))
-            return
+            return nil
         end
     end
-    frame:SetShown(not frame:IsShown())
+    return frame
+end
+
+-- Called once by the Drawers module when the window becomes a drawer tab. The drawer places and sizes it, so the
+-- window stops being movable, loses its own close button and no longer closes on Escape.
+function Window:Dock(docked)
+    docked:SetMovable(false)
+    docked:RegisterForDrag()
+    docked:SetScript("OnDragStart", nil)
+    docked:SetScript("OnDragStop", nil)
+    docked:SetClampedToScreen(false)
+    local close = docked.CloseButton or _G["GGGUIManagerTrackFrameCloseButton"]
+    if close then close:Hide() end
+    for index = #UISpecialFrames, 1, -1 do
+        if UISpecialFrames[index] == "GGGUIManagerTrackFrame" then table.remove(UISpecialFrames, index) end
+    end
+end
+
+function Window:Toggle()
+    -- With the Drawers module running, the window lives in a drawer and its tab does the opening.
+    if ns.Drawers and ns.Drawers:Has("track") then
+        ns.Drawers:ToggleTab("track")
+        return
+    end
+    local shown = self:GetFrame()
+    if shown then shown:SetShown(not shown:IsShown()) end
 end
