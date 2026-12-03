@@ -466,3 +466,9 @@ The case that stays blocked is the Objectives tab once it holds quest item butto
 
 Test status (2026-12-03): NOT TESTED.
 
+## D-072 A tracked name pops up at most once a minute
+
+The Track alert bar for a monster used to stay quiet for 90 seconds after the bar was dismissed or ran out, and nothing limited a name that came back while its bar was still counted down. The limit is now one pop-up per name every 60 seconds, counted from when its bar appeared. Dismissing a bar or letting it run out adds no quiet time of its own. A bar that is already up is only kept alive while the monster is seen, so it can stay longer than a minute, and a new one can appear as soon as it is gone if 60 seconds have passed since the last. A name found in combat is queued as before and its 60 seconds start when its bar finally shows. The interval is a constant (`POPUP_INTERVAL` in `Bars.lua`) and has no setting.
+
+Test status (2026-12-03): NOT TESTED.
+

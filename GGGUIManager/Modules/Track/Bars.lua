@@ -18,7 +18,10 @@ Track.Bars = Bars
 
 local MAX_BARS, BAR_W, BAR_H, BAR_GAP = 3, 330, 54, 4
 local DEFAULT_X, DEFAULT_Y = 370, -60 -- from the top centre of the screen, beside where the FriendOrFoe bars sit
-local DISMISS_COOLDOWN = 90 -- seconds a name stays quiet after its bar was dismissed or ran out
+-- A name pops up at most once every POPUP_INTERVAL seconds, counted from when its bar appeared, whether the bar was dismissed,
+-- ran out or is still up (D-072). A bar that is already up is only kept alive, it is not shown again.
+local POPUP_INTERVAL = 60
+local DISMISS_COOLDOWN = 0 -- dismissing or running out adds no quiet time of its own
 local DEFAULT_DURATION = 30
 
 local HOW = { sighted = "In sight", heard = "Heard nearby" }
@@ -282,6 +285,7 @@ function Bars:Raise(key, entry, how, info)
     end
     if free.alert then ReleaseBar(free, 0) end
     FillBar(free, alert)
+    cooldown[key] = now + POPUP_INTERVAL
     print(ns.PREFIX .. ("tracking: %s is %s."):format(alert.name, alert.how == "heard" and "nearby" or "in sight"))
     self:PlaySound()
     return "shown"
