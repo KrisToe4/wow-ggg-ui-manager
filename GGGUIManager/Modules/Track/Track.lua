@@ -24,6 +24,7 @@ local defaults = {
     alerts = true, -- show the bars
     sound = true,
     duration = 30, -- seconds a bar stays
+    clickMacro = "", -- macro lines run after the bar targets the monster when it is clicked, {name} is the monster's name
     autoQuests = true, -- keep the list in step with the monsters your quests want killed
     questAll = false, -- also take monsters a quest wants more than once
     questIgnored = {}, -- ["name:questID"] = true for quest names you removed yourself
@@ -200,6 +201,13 @@ ns:RegisterCommand("track", function(rest)
     elseif word == "sound" and OnOff(arg) ~= nil then
         Track.db.sound = OnOff(arg)
         print(ns.PREFIX .. "track sound: " .. arg)
+    elseif word == "macro" then
+        if arg ~= "" then
+            Track.db.clickMacro = (arg:lower() == "clear") and "" or arg
+            Track.Bars:ReapplyMacros()
+        end
+        local macro = Track.db.clickMacro or ""
+        print(ns.PREFIX .. (macro:match("%S") and ("track click macro: " .. macro) or "track click macro: none, a click only targets"))
     elseif word == "alerts" and OnOff(arg) ~= nil then
         Track.db.alerts = OnOff(arg)
         print(ns.PREFIX .. "track alert bars: " .. arg)
@@ -215,6 +223,7 @@ ns:RegisterCommand("track", function(rest)
         print("  /ggg track test   show a sample alert bar")
         print("  /ggg track sound on|off   the alert sound")
         print("  /ggg track alerts on|off   the alert bars")
-        print("  Click a bar to target what it found, right-click or x to dismiss it, Shift + drag to move the bars.")
+        print("  /ggg track macro <lines>   run these macro lines after a click targets the monster ({name} is its name), clear removes them")
+        print("  Click a bar to target what it found and run the click macro, right-click or x to dismiss it.")
     end
 end, "the tracking list and window (/ggg track help)")

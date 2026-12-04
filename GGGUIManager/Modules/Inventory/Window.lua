@@ -14,6 +14,7 @@ Inventory.Window = Window
 local GAP = 4
 local TITLE_HEIGHT = 22
 local AREA_GAP = 8
+local PINNED_TITLE, PINNED_GAP = 18, 4 -- the ammo and bags areas have a slimmer title bar and less space between them
 local LIST_ROW = 24
 
 local container, scroll, child, countText, moneyText, footer
@@ -366,9 +367,10 @@ local function Draw()
             bar:ClearAllPoints()
             bar:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -y)
             bar:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -y)
+            bar:SetHeight(pinned and PINNED_TITLE or TITLE_HEIGHT)
             bar.text:SetText(("%s %s  |cff999999%d|r"):format(setting.collapsed and "+" or "-", def.title, count))
             bar:Show()
-            y = y + TITLE_HEIGHT + 4
+            y = y + (pinned and PINNED_TITLE + 2 or TITLE_HEIGHT + 4)
 
             if def.id == "bags" then
                 if not setting.collapsed then
@@ -430,12 +432,12 @@ local function Draw()
                     y = y + math.ceil(#group.items / columns) * step + 4
                 end
             end
-            y = y + AREA_GAP
+            y = y + (pinned and PINNED_GAP or AREA_GAP)
         end
         if pinned then y, yFoot = yFoot, y end
     end
     -- The pinned areas get a strip along the bottom, and the scrolling list ends above it.
-    local footerHeight = math.max(0, yFoot - AREA_GAP)
+    local footerHeight = math.max(0, yFoot - PINNED_GAP)
     footer:SetHeight(math.max(footerHeight, 1))
     footer.line:SetShown(footerHeight > 0)
     scroll:ClearAllPoints()

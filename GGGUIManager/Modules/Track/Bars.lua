@@ -3,7 +3,7 @@ local Track = ns.Track
 
 -- The alert bars for tracked names. When the scanner finds a tracked monster or player, a blue bar appears near the top
 -- of the screen with its name, where and when it was last seen, and a sound plays. Clicking the bar targets it with a
--- secure macro (/targetexact). The addon can never target by itself, because the game needs a real click for that.
+-- secure macro (/targetexact), followed by the macro lines the player set (Track.db.clickMacro). The addon can never target by itself, because the game needs a real click for that.
 -- Right-click a bar or click its x to dismiss it. The bars show in the alert stack, the notification area of the layout
 -- (Layout/Alerts.lua), 255 pixels wide at most. The design is the one the FriendOrFoe alert bars use, including the combat
 -- rules below.
@@ -58,9 +58,17 @@ local function Ago(timestamp)
     return ("%dd ago"):format(math.floor(seconds / 86400))
 end
 
+-- What a click does: target the monster, then run the macro lines the player wrote (Track settings), with {name} turned
+-- into the monster's name.
 local function MacroOf(alert)
     if alert.preview then return nil end
-    return "/targetexact " .. (alert.targetName or alert.name)
+    local name = alert.targetName or alert.name
+    local text = "/targetexact " .. name
+    local extra = Track.db and Track.db.clickMacro
+    if type(extra) == "string" and extra:match("%S") then
+        text = text .. "\n" .. extra:gsub("{name}", (name:gsub("%%", "%%%%")))
+    end
+    return text
 end
 
 local function Paint(bar)
@@ -266,6 +274,14 @@ function Bars:Raise(key, entry, how, info)
     print(ns.PREFIX .. ("tracking: %s is %s."):format(alert.name, alert.how == "heard" and "nearby" or "in sight"))
     self:PlaySound()
     return "shown"
+end
+
+-- The click macro was changed: the bars that are up take the new text (in combat, when combat ends).
+function Bars:ReapplyMacros()
+    if InCombatLockdown() then return end
+    for _, bar in ipairs(bars) do
+        if bar.alert then ApplyMacro(bar) end
+    end
 end
 
 -- Called when combat ends. The scanner looks at everything in view again and raises what is still there.

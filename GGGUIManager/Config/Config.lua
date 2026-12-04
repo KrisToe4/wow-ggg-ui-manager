@@ -163,6 +163,47 @@ function View:Number(label, get, set, minimum, maximum, opts)
     return box
 end
 
+-- A text box under its label. get() gives the text, set(text) is called when the box is left. opts.lines is how many lines
+-- tall it is (more than one lets Enter start a new line) and opts.maxLetters the longest text.
+function View:Text(label, get, set, opts)
+    opts = opts or {}
+    local lines = opts.lines or 1
+    local text = self.frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -(self.y + 3))
+    text:SetText(label)
+    self.y = self.y + ROW - 4
+    local holder = CreateFrame("Frame", nil, self.frame, "BackdropTemplate")
+    holder:SetSize(opts.width or 400, 16 * lines + 10)
+    holder:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -self.y)
+    holder:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    holder:SetBackdropColor(0.04, 0.04, 0.06, 0.9)
+    holder:SetBackdropBorderColor(0.4, 0.4, 0.45, 1)
+    local box = CreateFrame("EditBox", nil, holder)
+    box:SetPoint("TOPLEFT", holder, "TOPLEFT", 6, -5)
+    box:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -6, 5)
+    box:SetFontObject(ChatFontNormal or GameFontHighlight)
+    box:SetAutoFocus(false)
+    box:SetMultiLine(lines > 1)
+    box:SetMaxLetters(opts.maxLetters or 255)
+    local view = self
+    box:SetScript("OnEditFocusLost", function(self)
+        local ok, err = pcall(set, self:GetText())
+        if not ok then print(ns.PREFIX .. "that setting failed: " .. tostring(err)) end
+        view:Refresh()
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+    end)
+    if lines == 1 then box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end) end
+    Tip(box, label, opts.tip)
+    self.widgets[#self.widgets + 1] = function()
+        local ok, value = pcall(get)
+        if not box:HasFocus() then box:SetText(ok and tostring(value or "") or "") end
+    end
+    self.y = self.y + 16 * lines + 10 + 8
+    return box
+end
+
 -- A button. onClick() runs when it is pressed.
 function View:Button(label, onClick, opts)
     opts = opts or {}

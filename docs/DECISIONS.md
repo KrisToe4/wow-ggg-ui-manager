@@ -539,3 +539,15 @@ The bars are 247 pixels wide now, the width of a column, where they were 330. Th
 The dead zone warning shows when you enter the dead zone. If it was pushed down and ran out while you are still in it, it comes back the next time you enter it.
 
 Test status (2026-12-03): NOT TESTED.
+
+## D-079 The Ammo and Bags areas of the Inventory tab are smaller
+
+These two areas are pinned to the bottom of the tab, outside the scrolling list, so everything they take is lost to the list. Their icons are 24 pixels now where they were 34, set once and still changeable in the settings window. Their title bars are 18 pixels tall where other areas have 22, and the spacing between them and around them is 4 pixels where it was 8.
+
+Test status (2026-12-03): NOT TESTED.
+
+## D-080 Clicking a Track bar runs a macro the player writes
+
+The click button of a bar is a secure macro button, so the text can only be written out of combat. The macro is `/targetexact <name>` first, then the player's own lines (`Track.db.clickMacro`, empty by default, so nothing changes until it is set), with `{name}` replaced by the monster's name. The game limits a macro to 255 characters, so the text box stops there. It is edited in the Track panel (a new `View:Text` box) or with `/ggg track macro`. A change is written to the bars that are up at once, or when combat ends.
+
+Test status (2026-12-03): NOT TESTED.

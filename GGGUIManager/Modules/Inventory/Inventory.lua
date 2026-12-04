@@ -163,6 +163,12 @@ function Inventory:Init(settings)
             a.mode = "grid"
             a.iconSize = 24
         end
+        -- The ammo and bags areas stay at the bottom of the window and are made smaller to leave room for the lists above
+        -- them, so their icons go to 24 once (the size can still be changed in the settings window).
+        if (area.id == "ammo" or area.id == "bags") and not settings.compactPinnedDone then
+            a.iconSize = 24
+            if area.id == "bags" then settings.compactPinnedDone = true end
+        end
         if a.collapsed == nil then a.collapsed = false end
         if a.split == nil then a.split = true end
         if area.id == "camp" and not settings.campSized then settings.campSized = true a.iconSize = 30 end

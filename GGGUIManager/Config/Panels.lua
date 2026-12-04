@@ -434,6 +434,14 @@ Config:AddPanel("track", "Track", function(view)
     view:Number("Seconds a bar stays", function() return track.db.duration end,
         function(value) track.db.duration = value end, 5, 300)
     view:Space(8)
+    view:Header("Click macro")
+    view:Note("Clicking a bar targets the monster first. These macro lines then run, so you can add your own actions. {name} is the monster's name. Macro lines such as /cast Hunter's Mark, /petattack or /say Found {name}! work. The game limits a macro to 255 characters.")
+    view:Text("Macro lines run after the click targets", function() return track.db.clickMacro end,
+        function(value)
+            track.db.clickMacro = value or ""
+            if track.Bars then track.Bars:ReapplyMacros() end
+        end, { lines = 4, maxLetters = 255 })
+    view:Space(8)
     view:Header("Quests")
     view:Toggle("Keep the list in step with my quests", function() return track.db.autoQuests ~= false end,
         function(value) track.db.autoQuests = value end,
