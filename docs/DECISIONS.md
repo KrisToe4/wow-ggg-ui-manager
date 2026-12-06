@@ -551,3 +551,25 @@ Test status (2026-12-03): NOT TESTED.
 The click button of a bar is a secure macro button, so the text can only be written out of combat. The macro is `/targetexact <name>` first, then the player's own lines (`Track.db.clickMacro`, empty by default, so nothing changes until it is set), with `{name}` replaced by the monster's name. The game limits a macro to 255 characters, so the text box stops there. It is edited in the Track panel (a new `View:Text` box) or with `/ggg track macro`. A change is written to the bars that are up at once, or when combat ends.
 
 Test status (2026-12-03): NOT TESTED.
+
+## D-081 Gathering is a base module and Fishing extends it
+
+Gathering owns the events, the saved log and the window, and keeps a list of kinds (Herbs, Ore, Skins). Fishing registers one more kind with its own spell ids, a longer window for the catch to follow the cast, a line of statistics and a rule that groups gray items into one line. The two modules talk through `Gathering:RegisterKind` and `Gathering:Listen`. A cast is found with `UNIT_SPELLCAST_SENT` and the loot after it from the loot line in the chat, so only what comes in from a gathering cast is counted.
+
+The alert for a node is limited by the game: the minimap tracking blips and nodes out of sight cannot be read by an addon. The alert works on the item that comes in and on the tooltip of a node under the mouse, both against a watch list the player types. Prices from Mastercraft were left out of the first version, because the shape of its saved prices was not looked at.
+
+Each character chooses the kinds it counts (`/ggg gather herbalism off`, or the Gathering panel), kept per character in the module's saved settings, because the settings of the manager are shared by the whole account and a hunter who only fishes should not lose the other characters' counts. A kind that is off is not counted, has no button in the window and raises no alerts.
+
+Test status (2026-12-04): NOT TESTED.
+
+## D-082 The Ammo and Bags areas are buttons that open child windows
+
+The two pinned areas took a strip of the Inventory tab even when you were not using them, and D-079 only made the strip smaller. Now each is a single bar that opens its items in a child window of the inventory window, so the tab keeps all its height for the lists. A child window is a child frame of the inventory window, so it closes with it, and it sits against the side that faces the middle of the screen. Opening and closing it is allowed in combat, since it is a plain frame, but a change of what the ammo buttons show still waits for combat to end. The fold of these two areas no longer applies, and the open or closed state is not saved.
+
+Test status (2026-12-04): NOT TESTED.
+
+## D-083 The minimap follows the top right drawer
+
+The first try (D-063) set a point on the minimap cluster and the game moved it back. The cluster is an Edit Mode system frame, and while it counts as being in its default position the right managed frame container owns its anchors. So the second try does what Edit Mode does when the player drags it: it sets `ignoreFramePositionManager`, removes the cluster from the container and parents it to UIParent. It then anchors the cluster's top right corner to the top left corner of the top right drawer, so it moves with the slide and nothing has to be updated each frame. The base versions of `SetPoint` and `ClearAllPoints` are used so Edit Mode keeps no record of the move. Hooks on the cluster's `ApplySystemAnchor` and `UpdateSystem` move it again when Edit Mode applies a layout, and it is placed again 3 seconds after login. OneForAll's button collector is anchored to the screen, so it is hung on the same drawer edge at the offset it had from the screen's top right corner when first seen (its own drag-to-move no longer applies). `/ggg drawers minimap off` stops it, and the game's own place comes back after /reload. If it still does not move, the first thing to check is whether those two hooked functions exist in the Forever client.
+
+Test status (2026-12-06): NOT TESTED.

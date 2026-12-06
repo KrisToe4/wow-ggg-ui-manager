@@ -19,9 +19,12 @@ local LIST_ROW = 24
 
 local container, scroll, child, countText, moneyText, footer
 local bagParents, pinnedParents, pool, titles, labels = {}, {}, {}, {}, {}
+local childWindows = {} -- [area id] = the child window of a pinned area
+local CHILD_WIDTH, CHILD_CHROME = 300, 40 -- width of a child window and the height of its title and edges
 
 -- These areas are pinned to the bottom of the window, outside the scrolling list, in this order from the top down: the
--- ammo, and under it the bags. They stay in view however long the list above them gets.
+-- ammo, and under it the bags. They stay in view however long the list above them gets. Each is only a bar there: click
+-- it and its items open in a child window attached to the side of this one (see ChildWindow).
 local PINNED = { ammo = true, bags = true }
 local queued, dirty, waitingForCombat = false, false, false
 
@@ -34,9 +37,13 @@ end
 ---------------------------------------------------------------------
 -- Item buttons
 ---------------------------------------------------------------------
-local function BagParent(bag, pinned)
-    local parents = pinned and pinnedParents or bagParents
-    local host = pinned and footer or child
+-- The frame that holds the buttons of one bag. pinnedHost is the body of a child window for the pinned areas.
+local function BagParent(bag, pinnedHost)
+    local parents, host = bagParents, child
+    if pinnedHost then
+        pinnedParents[pinnedHost] = pinnedParents[pinnedHost] or {}
+        parents, host = pinnedParents[pinnedHost], pinnedHost
+    end
     local parent = parents[bag]
     if parent then return parent end
     parent = CreateFrame("Frame", nil, host)
@@ -119,8 +126,8 @@ local function NewButton(index)
     return button
 end
 
-local function Fill(button, entry, size, list, pinned)
-    local parent = BagParent(entry.bag, pinned)
+local function Fill(button, entry, size, list, pinnedHost, hostWidth)
+    local parent = BagParent(entry.bag, pinnedHost)
     if button:GetParent() ~= parent then button:SetParent(parent) end
     button:SetID(entry.slot)
     button.gggBag, button.gggSlot = entry.bag, entry.slot
@@ -149,7 +156,7 @@ local function Fill(button, entry, size, list, pinned)
         local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[entry.quality]
         button.gggLabel:ClearAllPoints()
         button.gggLabel:SetPoint("LEFT", button, "RIGHT", 6, 0)
-        button.gggLabel:SetWidth(child:GetWidth() - size - 12)
+        button.gggLabel:SetWidth((hostWidth or child:GetWidth()) - size - 12)
         button.gggLabel:SetText(entry.name)
         if color then button.gggLabel:SetTextColor(color.r, color.g, color.b) else button.gggLabel:SetTextColor(1, 1, 1) end
         button.gggLabel:Show()
@@ -173,6 +180,10 @@ local function Title(index)
     local highlight = Texture(bar, "HIGHLIGHT", 1, 1, 1, 0.08)
     highlight:SetAllPoints()
     bar:SetScript("OnClick", function(self)
+        if PINNED[self.areaId] then
+            Window:ToggleChild(self.areaId)
+            return
+        end
         local area = Inventory.db.areas[self.areaId]
         area.collapsed = not area.collapsed
         Window:Refresh(true)
@@ -180,7 +191,11 @@ local function Title(index)
     bar:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(self.areaTitle, 1, 0.82, 0)
-        GameTooltip:AddLine("Click to fold or open this area.", 1, 1, 1)
+        if PINNED[self.areaId] then
+            GameTooltip:AddLine("Click to open or close its window at the side of this one.", 1, 1, 1)
+        else
+            GameTooltip:AddLine("Click to fold or open this area.", 1, 1, 1)
+        end
         GameTooltip:AddLine("Its look is set in the settings window.", 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
@@ -311,6 +326,95 @@ local function Label(index)
 end
 
 ---------------------------------------------------------------------
+-- The child windows of the pinned areas
+---------------------------------------------------------------------
+-- A child window belongs to the inventory window: it is its child frame, so it goes when the inventory closes, and it
+-- sits against the side of it that faces the middle of the screen. Ammo is at the bottom and Bags stacks above it when
+-- both are open. Its body holds the area's buttons, laid out by Draw.
+local function ChildWindow(id, title)
+    local window = childWindows[id]
+    if window then return window end
+    window = CreateFrame("Frame", "GGGUIManagerInventory" .. id:gsub("^%l", string.upper) .. "Window", container)
+    window:SetFrameStrata("MEDIUM")
+    window:SetSize(CHILD_WIDTH, 60)
+    window:Hide()
+    Texture(window, "BACKGROUND", 0.03, 0.03, 0.05, 0.92):SetAllPoints()
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local edge = Texture(window, "BORDER", 0.45, 0.4, 0.25, 0.9)
+        if side == "TOP" or side == "BOTTOM" then
+            edge:SetPoint(side .. "LEFT")
+            edge:SetPoint(side .. "RIGHT")
+            edge:SetHeight(1)
+        else
+            edge:SetPoint("TOP" .. side)
+            edge:SetPoint("BOTTOM" .. side)
+            edge:SetWidth(1)
+        end
+    end
+    local text = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    text:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -8)
+    text:SetText(title)
+    local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", window, "TOPRIGHT", 2, 2)
+    close:SetScript("OnClick", function()
+        window:Hide()
+        Window:PlaceChildren()
+    end)
+    window.body = CreateFrame("Frame", nil, window)
+    window.body:SetPoint("TOPLEFT", window, "TOPLEFT", 8, -30)
+    window.body:SetSize(CHILD_WIDTH - 16, 10)
+    childWindows[id] = window
+    return window
+end
+
+-- Puts the open child windows against the side of the inventory window that faces the middle of the screen.
+function Window:PlaceChildren()
+    if not container then return end
+    local centre = container:GetCenter()
+    local right = centre and centre > UIParent:GetWidth() / 2
+    local previous
+    for _, def in ipairs(Inventory.AREAS) do
+        local window = childWindows[def.id]
+        if window and window:IsShown() then
+            window:ClearAllPoints()
+            if right then
+                if previous then
+                    window:SetPoint("BOTTOMRIGHT", previous, "TOPRIGHT", 0, 4)
+                else
+                    window:SetPoint("BOTTOMRIGHT", container, "BOTTOMLEFT", -4, 0)
+                end
+            else
+                if previous then
+                    window:SetPoint("BOTTOMLEFT", previous, "TOPLEFT", 0, 4)
+                else
+                    window:SetPoint("BOTTOMLEFT", container, "BOTTOMRIGHT", 4, 0)
+                end
+            end
+            previous = window
+        end
+    end
+end
+
+function Window:ToggleChild(id)
+    local window = childWindows[id]
+    if not window then return end
+    window:SetShown(not window:IsShown())
+    Window:PlaceChildren()
+end
+
+-- What the bar of a pinned area says after its name: how much ammo there is, or how many bag slots are free.
+local function PinnedSummary(def, list, bagList)
+    if def.id == "bags" then
+        local free = 0
+        for _, bag in ipairs(bagList) do free = free + (C_Container.GetContainerNumFreeSlots(bag) or 0) end
+        return ("%d free"):format(free)
+    end
+    local total = 0
+    for _, entry in ipairs(list) do total = total + (entry.count or 1) end
+    return tostring(total)
+end
+
+---------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------
 local function Draw()
@@ -337,7 +441,7 @@ local function Draw()
 
     local width = child:GetWidth()
     local y, buttonIndex, titleIndex, labelIndex = 0, 0, 0, 0
-    local yFoot = 0 -- how far down the pinned areas are; y and yFoot trade places while a pinned area is laid out
+    local yFoot = 0 -- how far down the pinned areas' bars are in the footer
     -- The Camp module's buttons live in this window. They are made once, the first time they are wanted.
     local camp = ns.Camp and ns.Camp.active and ns.Camp or nil
     if camp and not camp:Holder() then
@@ -346,13 +450,13 @@ local function Draw()
     end
     local campPlaced, bagsPlaced = false, false
     local bagList = BagList()
+    for _, window in pairs(childWindows) do window.used = false end
     for _, def in ipairs(Inventory.AREAS) do
         local setting = Inventory.db.areas[def.id]
         local list = areas[def.id]
         local count = #list
         local pinned = PINNED[def.id]
         local host = pinned and footer or child
-        if pinned then y, yFoot = yFoot, y end
         if def.id == "camp" then
             count = camp and camp:Holder() and camp:ShownCount() or 0
             if count > 0 then camp:SetLayout(setting.iconSize, math.max(1, math.floor((width + GAP) / (setting.iconSize + GAP)))) end
@@ -365,77 +469,124 @@ local function Draw()
             if bar:GetParent() ~= host then bar:SetParent(host) end
             bar.areaId, bar.areaTitle = def.id, def.title
             bar:ClearAllPoints()
-            bar:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -y)
-            bar:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -y)
+            bar:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -(pinned and yFoot or y))
+            bar:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -(pinned and yFoot or y))
             bar:SetHeight(pinned and PINNED_TITLE or TITLE_HEIGHT)
-            bar.text:SetText(("%s %s  |cff999999%d|r"):format(setting.collapsed and "+" or "-", def.title, count))
+            if pinned then
+                bar.text:SetText(("%s  |cff999999%s|r"):format(def.title, PinnedSummary(def, list, bagList)))
+            else
+                bar.text:SetText(("%s %s  |cff999999%d|r"):format(setting.collapsed and "+" or "-", def.title, count))
+            end
             bar:Show()
-            y = y + (pinned and PINNED_TITLE + 2 or TITLE_HEIGHT + 4)
 
-            if def.id == "bags" then
-                if not setting.collapsed then
-                    local size = setting.iconSize
-                    local columns = math.max(1, math.floor((width + GAP) / (size + GAP)))
+            if pinned then
+                -- Only the bar is in the footer. The buttons are laid out in the body of the area's child window.
+                yFoot = yFoot + PINNED_TITLE + PINNED_GAP
+                local window = ChildWindow(def.id, def.title)
+                window.used = true
+                local body = window.body
+                local bodyWidth = body:GetWidth()
+                local size = setting.iconSize
+                local py = 0
+                if def.id == "bags" then
+                    local columns = math.max(1, math.floor((bodyWidth + GAP) / (size + GAP)))
                     for position, bag in ipairs(bagList) do
                         local button = BagButton(bag)
-                        if button:GetParent() ~= host then button:SetParent(host) end
+                        if button:GetParent() ~= body then button:SetParent(body) end
                         UpdateBag(button)
                         button:SetSize(size, size)
                         button:ClearAllPoints()
-                        button:SetPoint("TOPLEFT", host, "TOPLEFT", ((position - 1) % columns) * (size + GAP),
-                            -(y + math.floor((position - 1) / columns) * (size + GAP)))
+                        button:SetPoint("TOPLEFT", body, "TOPLEFT", ((position - 1) % columns) * (size + GAP),
+                            -(math.floor((position - 1) / columns) * (size + GAP)))
                         button:Show()
                     end
                     bagsPlaced = true
-                    y = y + math.ceil(#bagList / columns) * (size + GAP) + 4
-                end
-            elseif def.id == "camp" then
-                if not setting.collapsed then
-                    -- The holder is a plain frame. Out of combat it is moved. In combat it stays where it is.
-                    local holder = camp:Holder()
-                    if not InCombatLockdown() or holder:GetNumPoints() == 0 then
-                        holder:ClearAllPoints()
-                        holder:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-                    else
-                        ns:AfterCombat(function() Window:Refresh(true) end)
+                    py = math.ceil(#bagList / columns) * (size + GAP)
+                else
+                    local isList = setting.mode == "list"
+                    local step = isList and LIST_ROW or (size + GAP)
+                    local iconSize = isList and (LIST_ROW - 2) or size
+                    local columns = isList and 1 or math.max(1, math.floor((bodyWidth + GAP) / (size + GAP)))
+                    for _, group in ipairs(Inventory:Groups(def, setting, list)) do
+                        if group.label then
+                            labelIndex = labelIndex + 1
+                            local label = Label(labelIndex)
+                            if label:GetParent() ~= body then label:SetParent(body) end
+                            label:ClearAllPoints()
+                            label:SetPoint("TOPLEFT", body, "TOPLEFT", 4, -py)
+                            label:SetText(group.label .. "  " .. #group.items)
+                            label:Show()
+                            py = py + 16
+                        end
+                        for position, entry in ipairs(group.items) do
+                            buttonIndex = buttonIndex + 1
+                            local button = pool[buttonIndex] or NewButton(buttonIndex)
+                            Fill(button, entry, iconSize, isList, body, bodyWidth)
+                            local column = (position - 1) % columns
+                            local row = math.floor((position - 1) / columns)
+                            button:ClearAllPoints()
+                            button:SetPoint("TOPLEFT", body, "TOPLEFT", column * step, -(py + row * step))
+                            button:Show()
+                        end
+                        py = py + math.ceil(#group.items / columns) * step + 4
                     end
-                    campPlaced = true
-                    y = y + camp:Height() + 4
                 end
-            elseif not setting.collapsed then
-                local size = setting.iconSize
-                local isList = setting.mode == "list"
-                local step = isList and LIST_ROW or (size + GAP)
-                local iconSize = isList and (LIST_ROW - 2) or size
-                local columns = isList and 1 or math.max(1, math.floor((width + GAP) / (size + GAP)))
-                for _, group in ipairs(Inventory:Groups(def, setting, list)) do
-                    if group.label then
-                        labelIndex = labelIndex + 1
-                        local label = Label(labelIndex)
-                        if label:GetParent() ~= host then label:SetParent(host) end
-                        label:ClearAllPoints()
-                        label:SetPoint("TOPLEFT", host, "TOPLEFT", 4, -y)
-                        label:SetText(group.label .. "  " .. #group.items)
-                        label:Show()
-                        y = y + 16
+                py = math.max(py, 10)
+                body:SetHeight(py)
+                window:SetHeight(py + CHILD_CHROME)
+            else
+                y = y + TITLE_HEIGHT + 4
+                if def.id == "camp" then
+                    if not setting.collapsed then
+                        -- The holder is a plain frame. Out of combat it is moved. In combat it stays where it is.
+                        local holder = camp:Holder()
+                        if not InCombatLockdown() or holder:GetNumPoints() == 0 then
+                            holder:ClearAllPoints()
+                            holder:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+                        else
+                            ns:AfterCombat(function() Window:Refresh(true) end)
+                        end
+                        campPlaced = true
+                        y = y + camp:Height() + 4
                     end
-                    for position, entry in ipairs(group.items) do
-                        buttonIndex = buttonIndex + 1
-                        local button = pool[buttonIndex] or NewButton(buttonIndex)
-                        Fill(button, entry, iconSize, isList, pinned)
-                        local column = (position - 1) % columns
-                        local row = math.floor((position - 1) / columns)
-                        button:ClearAllPoints()
-                        button:SetPoint("TOPLEFT", host, "TOPLEFT", column * step, -(y + row * step))
-                        button:Show()
+                elseif not setting.collapsed then
+                    local size = setting.iconSize
+                    local isList = setting.mode == "list"
+                    local step = isList and LIST_ROW or (size + GAP)
+                    local iconSize = isList and (LIST_ROW - 2) or size
+                    local columns = isList and 1 or math.max(1, math.floor((width + GAP) / (size + GAP)))
+                    for _, group in ipairs(Inventory:Groups(def, setting, list)) do
+                        if group.label then
+                            labelIndex = labelIndex + 1
+                            local label = Label(labelIndex)
+                            if label:GetParent() ~= child then label:SetParent(child) end
+                            label:ClearAllPoints()
+                            label:SetPoint("TOPLEFT", child, "TOPLEFT", 4, -y)
+                            label:SetText(group.label .. "  " .. #group.items)
+                            label:Show()
+                            y = y + 16
+                        end
+                        for position, entry in ipairs(group.items) do
+                            buttonIndex = buttonIndex + 1
+                            local button = pool[buttonIndex] or NewButton(buttonIndex)
+                            Fill(button, entry, iconSize, isList)
+                            local column = (position - 1) % columns
+                            local row = math.floor((position - 1) / columns)
+                            button:ClearAllPoints()
+                            button:SetPoint("TOPLEFT", child, "TOPLEFT", column * step, -(y + row * step))
+                            button:Show()
+                        end
+                        y = y + math.ceil(#group.items / columns) * step + 4
                     end
-                    y = y + math.ceil(#group.items / columns) * step + 4
                 end
+                y = y + AREA_GAP
             end
-            y = y + (pinned and PINNED_GAP or AREA_GAP)
         end
-        if pinned then y, yFoot = yFoot, y end
     end
+    for _, window in pairs(childWindows) do
+        if not window.used then window:Hide() end
+    end
+    Window:PlaceChildren()
     -- The pinned areas get a strip along the bottom, and the scrolling list ends above it.
     local footerHeight = math.max(0, yFoot - PINNED_GAP)
     footer:SetHeight(math.max(footerHeight, 1))

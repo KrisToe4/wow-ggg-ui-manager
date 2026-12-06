@@ -63,6 +63,13 @@ local function InspectUnit(unit)
     local key, entry = Track:Find(name, realm)
     if not key then return end
 
+    -- Common monsters: an ordinary creature of the "normal" kind (not a rare, an elite or a boss), on the list because a
+    -- quest, the zone or a pet skill put it there. A name you typed or added from your target still alerts.
+    if Track.db.skipCommon and not isPlayer and entry.source then
+        local okKind, kind = pcall(UnitClassification, unit)
+        if okKind and Readable(kind) and kind == "normal" then return end
+    end
+
     local info = {}
     -- The name the targeting macro uses: a player on another realm needs the realm too.
     if isPlayer and realm and realm ~= "" and Track.NormalizeRealm(realm) ~= Track.NormalizeRealm(nil) then

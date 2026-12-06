@@ -28,6 +28,8 @@ local DESCRIPTIONS = {
     Bags = "one combined bag window, junk selling and the remembered bank",
     FriendOrFoe = "friends' alts, the foes list and foe alerts",
     Track = "a list of monsters and players to watch for, and from quests",
+    Gathering = "counts what you gather (herbs, ore, skins) and alerts for names you watch, as a tab of the right drawer",
+    Fishing = "extends Gathering with fishing casts, catches and junk",
     Drawers = "four drawers, one in each quadrant at the screen edges, that hold tabs, such as the track window",
     Zoning = "actions that run when you enter a new zone, each switched on or off in the settings window",
     Layout = "the 10 by 10 screen grid and the cells modules reserve, with a grid overlay and a survey",
@@ -431,6 +433,9 @@ Config:AddPanel("track", "Track", function(view)
         function(value) track.db.alerts = value end)
     view:Toggle("Play the alert sound", function() return track.db.sound end,
         function(value) track.db.sound = value end)
+    view:Toggle("Alert for common monsters", function() return not track.db.skipCommon end,
+        function(value) track.db.skipCommon = not value end,
+        { tip = "Off: no bar for an ordinary monster (not a rare, elite or boss) that a quest, the zone or a pet skill put on the list. Names you typed or added from your target always alert." })
     view:Number("Seconds a bar stays", function() return track.db.duration end,
         function(value) track.db.duration = value end, 5, 300)
     view:Space(8)
@@ -454,6 +459,59 @@ Config:AddPanel("track", "Track", function(view)
     view:Button("Open the track window", function() Run("track") end)
     view:Button("Read my quests now", function() Run("track quests") end)
     view:Button("Show a sample bar", function() Run("track test") end)
+end)
+
+---------------------------------------------------------------------
+-- Gathering and Fishing
+---------------------------------------------------------------------
+Config:AddPanel("gathering", "Gathering", function(view)
+    local gathering = ns.Gathering
+    view:Header("Gathering")
+    if not (gathering and gathering.db) then
+        view:Note("The Gathering module is not running.")
+        return
+    end
+    view:Note("Counts what herbs, ore and skinning give you, in a tab of the right drawer. Alerts show in the notification area. The game does not tell addons about nodes you cannot see, so the node alert works on a node you point at.")
+    view:Header("Kinds this character gathers")
+    view:Note("Switch off what this character does not use. A hunter who only fishes can switch off the other three. It is kept for each character.")
+    for _, id in ipairs(gathering.order) do
+        view:Toggle(gathering.kinds[id].title .. " (" .. id .. ")", function() return gathering:KindOn(id) end,
+            function(value) gathering:SetKindOn(id, value) end)
+    end
+    view:Space(8)
+    view:Header("Alerts")
+    view:Toggle("Show alert bars for watched names", function() return gathering.db.alerts end,
+        function(value) gathering.db.alerts = value end)
+    view:Toggle("Alert when I point at a watched node", function() return gathering.db.nodeAlerts end,
+        function(value) gathering.db.nodeAlerts = value end)
+    view:Toggle("Play the alert sound", function() return gathering.db.sound end,
+        function(value) gathering.db.sound = value end)
+    view:Number("Seconds a bar stays", function() return gathering.db.duration end,
+        function(value) gathering.db.duration = value end, 2, 60)
+    view:Space(8)
+    view:Header("Watched names")
+    view:Note("The names of items or nodes to alert for, one at a time: /ggg gather watch add Rosecap")
+    view:Button("Show the watched names", function() Run("gather watch") end)
+    view:Space(8)
+    view:Header("Actions")
+    view:Button("Open the gathering window", function() Run("gather") end)
+    view:Button("Show a sample bar", function() Run("gather test") end)
+    view:Button("Clear this session's counts", function() Run("gather clear") end)
+end)
+
+Config:AddPanel("fishing", "Fishing", function(view)
+    local fishing = ns.Fishing
+    view:Header("Fishing")
+    if not (fishing and fishing.db) then
+        view:Note("The Fishing module is not running.")
+        return
+    end
+    view:Note("Adds fishing to the Gathering window: your casts, your catches and how many were junk. It needs the Gathering module.")
+    view:Toggle("Group gray catches into one line", function() return fishing.db.groupJunk end,
+        function(value) fishing.db.groupJunk = value end,
+        { tip = "Gray items are counted as one line, Junk, so they do not fill the list. It applies to catches from now on." })
+    view:Space(8)
+    view:Button("Open the fishing list", function() Run("fish") end)
 end)
 
 ---------------------------------------------------------------------

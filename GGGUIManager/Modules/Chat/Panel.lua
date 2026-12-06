@@ -395,7 +395,14 @@ local function MakeSection(index)
             if delta > 0 then self:ScrollUp() else self:ScrollDown() end
         end
     end)
+    -- The game's own code that answers a click on a name (Whisper in the menu) asks the frame it was clicked in for its
+    -- edit box. This frame has none, so it borrows the one of the main chat window, which the panel's box is made from.
+    local function BorrowBox(self)
+        if not self.editBox and DEFAULT_CHAT_FRAME then self.editBox = DEFAULT_CHAT_FRAME.editBox end
+    end
+    BorrowBox(messages)
     messages:SetScript("OnHyperlinkClick", function(self, link, text, button)
+        BorrowBox(self)
         pcall(SetItemRef, link, text, button, self)
     end)
     messages:SetScript("OnHyperlinkEnter", function(self, link)

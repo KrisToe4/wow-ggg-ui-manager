@@ -302,6 +302,82 @@ local function HideDefaultFrames()
     HideFrames(names)
 end
 
+-- Frames the player chose to hide by name (/ggg cluster hideframe <name>), for default pieces this addon does not replace,
+-- such as the game's melee and ranged swing timers. They are kept in the settings, not tied to hideDefaults.
+local function HideChosenFrames()
+    local list = Cluster.settings and Cluster.settings.hiddenFrames
+    if not list then return end
+    local names = {}
+    for name in pairs(list) do names[#names + 1] = name end
+    if #names > 0 then HideFrames(names) end
+end
+
+-- /ggg cluster find <text>: the frames and bars whose names hold the text, with whether they are shown, to find what
+-- to hide. Only frames with a global name can be found, so /fstack names the others.
+function Cluster.PrintFrameFind(text)
+    text = (text or ""):lower()
+    if text == "" then
+        print(ns.PREFIX .. "usage: /ggg cluster find <part of a frame name>, for example swing")
+        return
+    end
+    local found = {}
+    for name, value in pairs(_G) do
+        if type(name) == "string" and name:lower():find(text, 1, true) and type(value) == "table"
+            and type(value.IsObjectType) == "function" and not name:find("^GGGUIManager") then
+            local ok, shown = pcall(value.IsShown, value)
+            found[#found + 1] = ("%s%s"):format(name, ok and (shown and "  (shown)" or "  (hidden)") or "")
+        end
+    end
+    table.sort(found)
+    print(ns.PREFIX .. ("%d frames with \"%s\" in the name:"):format(#found, text))
+    for index = 1, math.min(#found, 40) do print("  " .. found[index]) end
+    if #found > 40 then print("  ... and more, use a longer text") end
+end
+
+-- /ggg cluster findtext <text>: the frames that have the text written on them (a title, a label), with the chain of
+-- parents up to a frame that has a global name. For a bar whose frame has no name of its own, such as "Main Hand".
+function Cluster.PrintTextFind(text)
+    text = (text or ""):lower()
+    if text == "" then
+        print(ns.PREFIX .. "usage: /ggg cluster findtext <text on the bar>, for example Ranged")
+        return
+    end
+    local function ChainOf(frame)
+        local parts = {}
+        local current = frame
+        for _ = 1, 8 do
+            if not current then break end
+            local name = current.GetName and current:GetName()
+            parts[#parts + 1] = name or ("<" .. tostring(current.GetObjectType and current:GetObjectType() or "?") .. ">")
+            if name then break end
+            current = current.GetParent and current:GetParent()
+        end
+        return table.concat(parts, " < ")
+    end
+    local count = 0
+    local frame = EnumerateFrames()
+    while frame do
+        local ok, regions = pcall(function() return { frame:GetRegions() } end)
+        if ok then
+            for _, region in ipairs(regions) do
+                if region.GetObjectType and region:GetObjectType() == "FontString" then
+                    local okText, value = pcall(region.GetText, region)
+                    if okText and type(value) == "string" and not (issecretvalue and issecretvalue(value))
+                        and value:lower():find(text, 1, true) then
+                        local okShown, shown = pcall(frame.IsVisible, frame)
+                        count = count + 1
+                        if count <= 15 then
+                            print(("  \"%s\" on %s%s"):format(value, ChainOf(frame), okShown and (shown and "  (visible)" or "  (not visible)") or ""))
+                        end
+                    end
+                end
+            end
+        end
+        frame = EnumerateFrames(frame)
+    end
+    print(ns.PREFIX .. ("%d frames have \"%s\" written on them."):format(count, text))
+end
+
 -- Another module that replaces a default frame (CLU-15) hands its name here. It is hidden with the others when
 -- hiding is on.
 function Cluster:ReplaceDefaultFrame(frameName)
@@ -350,6 +426,8 @@ function Cluster:Build()
         if not ok then print(ns.PREFIX .. ("Cluster part %s failed: %s"):format(name, tostring(err))) end
     end
     if self.settings.hideDefaults then HideDefaultFrames() end
+    HideChosenFrames()
+    C_Timer.After(3, function() ns:AfterCombat(HideChosenFrames) end) -- a frame the game makes a little later
     self.built = true
     -- The game's experience bar, now that the Cluster has its own. Looked at again a few seconds later, in case the
     -- game's bars were not made yet.
@@ -407,13 +485,40 @@ ns:RegisterCommand("cluster", function(rest)
         print(ns.PREFIX .. "Cluster is not running.")
         return
     end
-    local word, arg = rest:lower():match("^(%S*)%s*(%S*)$")
+    local word = rest:lower():match("^(%S*)")
+    local arg = rest:match("^%S*%s*(%S*)$") -- keeps its case, frame names have it
     if word == "check" then
         RunCheck()
     elseif word == "bars" then
         Cluster.PrintBarsCheck()
     elseif word == "xp" then
         Cluster.PrintExperienceCheck()
+    elseif word == "find" then
+        Cluster.PrintFrameFind(arg)
+    elseif word == "findtext" then
+        Cluster.PrintTextFind((rest:match("^%S*%s*(.-)%s*$")))
+    elseif word == "hideframe" then
+        local name = (arg or ""):match("^%S+")
+        Cluster.settings.hiddenFrames = Cluster.settings.hiddenFrames or {}
+        if not name then
+            print(ns.PREFIX .. "hidden by name:")
+            for hidden in pairs(Cluster.settings.hiddenFrames) do print("  " .. hidden) end
+            print("  /ggg cluster hideframe <name> hides a frame from now on, /ggg cluster showframe <name> stops that (after a reload).")
+        elseif not _G[name] then
+            print(ns.PREFIX .. ("there is no frame named %s. /ggg cluster find <text> looks for one."):format(name))
+        else
+            Cluster.settings.hiddenFrames[name] = true
+            ns:AfterCombat(HideChosenFrames)
+            print(ns.PREFIX .. ("hiding %s."):format(name))
+        end
+    elseif word == "showframe" then
+        local name = (arg or ""):match("^%S+")
+        if name and Cluster.settings.hiddenFrames and Cluster.settings.hiddenFrames[name] then
+            Cluster.settings.hiddenFrames[name] = nil
+            print(ns.PREFIX .. ("%s will show again after /reload."):format(name))
+        else
+            print(ns.PREFIX .. "usage: /ggg cluster showframe <name>, for a frame hidden with hideframe")
+        end
     elseif word == "petbar" then
         local button = _G.GGGUIManagerClusterPetAction1
         print(ns.PREFIX .. "pet bar check, pet exists: " .. tostring(UnitExists("pet")))
@@ -457,13 +562,13 @@ ns:RegisterCommand("cluster", function(rest)
             print(("  GetPetHappiness returns: happiness=%s damage=%s loyalty=%s"):format(
                 tostring(happiness), tostring(damage), tostring(loyalty)))
         end
-    elseif word == "hide" and OnOff(arg) ~= nil then
-        settings.hideDefaults = OnOff(arg)
+    elseif word == "hide" and OnOff(arg:lower()) ~= nil then
+        settings.hideDefaults = OnOff(arg:lower())
         print(ns.PREFIX .. (settings.hideDefaults
             and "default frames will be hidden. Reload the interface to apply."
             or "default frames will show again. Reload the interface to apply."))
-    elseif word == "layout" and OnOff(arg) ~= nil then
-        settings.showLayout = OnOff(arg)
+    elseif word == "layout" and OnOff(arg:lower()) ~= nil then
+        settings.showLayout = OnOff(arg:lower())
         ApplyPlaceholders()
     else
         print(ns.PREFIX .. "usage: /ggg cluster check | pet | petbar | bars | xp | hide on|off | layout on|off")

@@ -471,6 +471,80 @@ local function RestorePin(tab)
 end
 
 ---------------------------------------------------------------------
+-- The minimap
+---------------------------------------------------------------------
+-- The game's minimap cluster hangs on the left edge of the top right drawer, so it slides in with the drawer and stays in
+-- view when the drawer opens. The first try (D-063) only set a point on the cluster, and the game put it back: the cluster
+-- is an Edit Mode system frame, and while it counts as being in its default position the right-hand managed frame
+-- container owns its anchors. So it is taken out of that container the same way Edit Mode does when you drag it
+-- (ignoreFramePositionManager, out of the container, parent UIParent), and the Edit Mode calls that would put it back are
+-- hooked so it is moved again.
+local MINIMAP_QUADRANT = "top-right"
+local MINIMAP_GAP = 4 -- pixels between the cluster and the drawer's edge
+
+local minimapHooked = false
+local collectorOffset, collectorHooked -- see PlaceCollector
+
+-- OneForAll's button collector (the card button that opens the bar of other addons' minimap buttons) is anchored to the
+-- screen, not to the minimap, so it stayed behind when the minimap moved. It is hung on the same drawer edge, at the same
+-- distance from the screen's top right corner that it has when the drawer is closed. The offset is read the first time the
+-- button is seen, from where OneForAll put it. OneForAll's own drag-to-move is not supported once this is on.
+local function PlaceCollector()
+    local button = _G.OneForAllMinimapCollector
+    local d = drawers[MINIMAP_QUADRANT]
+    if not (button and d and Drawers.db and Drawers.db.minimap) then return end
+    local scale = button:GetScale() or 1
+    if not collectorOffset then
+        local right, top = button:GetRight(), button:GetTop()
+        if not (right and top) then return end
+        -- Measured from the closed drawer's edge: the right edge of the screen, and the top of the drawer.
+        local holderTop = UIParent:GetTop() - d.top
+        collectorOffset = { (right * scale - UIParent:GetRight()) / scale, (top * scale - holderTop) / scale }
+    end
+    if not collectorHooked then
+        collectorHooked = true
+        hooksecurefunc(button, "SetPoint", function() C_Timer.After(0, PlaceCollector) end)
+    end
+    local point, relativeTo = button:GetPoint(1)
+    if button:GetNumPoints() == 1 and relativeTo == d.holder and point == "TOPRIGHT" then return end
+    button:ClearAllPoints()
+    button:SetPoint("TOPRIGHT", d.holder, "TOPLEFT", collectorOffset[1], collectorOffset[2])
+end
+
+local function PlaceMinimap()
+    local cluster = MinimapCluster
+    local d = drawers[MINIMAP_QUADRANT]
+    if not (Drawers.db and Drawers.db.minimap and cluster and d) then return end
+    PlaceCollector()
+    if InCombatLockdown() and Protected(cluster) then
+        ns:AfterCombat(PlaceMinimap)
+        return
+    end
+    cluster.ignoreFramePositionManager = true
+    local container = cluster.GetManagedFrameContainer and cluster:GetManagedFrameContainer()
+    if container and container.RemoveManagedFrame then pcall(container.RemoveManagedFrame, container, cluster) end
+    if cluster:GetParent() ~= UIParent then cluster:SetParent(UIParent) end
+    -- Already hanging on the drawer: nothing to do.
+    local point, relativeTo, relativePoint = cluster:GetPoint(1)
+    if cluster:GetNumPoints() == 1 and relativeTo == d.holder and point == "TOPRIGHT" and relativePoint == "TOPLEFT" then return end
+    -- The Edit Mode versions of these keep its own books on where a system frame is; the base ones just move the frame.
+    local clear = cluster.ClearAllPointsBase or cluster.ClearAllPoints
+    local set = cluster.SetPointBase or cluster.SetPoint
+    clear(cluster)
+    set(cluster, "TOPRIGHT", d.holder, "TOPLEFT", -MINIMAP_GAP, -MINIMAP_GAP)
+end
+
+local function HookMinimap()
+    if minimapHooked or not MinimapCluster then return end
+    minimapHooked = true
+    for _, name in ipairs({ "ApplySystemAnchor", "UpdateSystem" }) do
+        if type(MinimapCluster[name]) == "function" then
+            hooksecurefunc(MinimapCluster, name, function() C_Timer.After(0, PlaceMinimap) end)
+        end
+    end
+end
+
+---------------------------------------------------------------------
 -- Public functions
 ---------------------------------------------------------------------
 function Drawers:Register(def)
@@ -656,6 +730,7 @@ function Drawers:Init(settings)
         settings.version = SAVED_VERSION
     end
     for _, q in ipairs(QUADRANTS) do settings.pins[q] = settings.pins[q] or {} end
+    if settings.minimap == nil then settings.minimap = true end -- the minimap follows the top right drawer
     self.db = settings
     return true
 end
@@ -683,7 +758,16 @@ function Drawers:Enable()
     if not ok then
         self.active = false
         print(ns.PREFIX .. "Drawers failed to start: " .. tostring(err))
+        return
     end
+    local okMap, errMap = pcall(function()
+        HookMinimap()
+        PlaceMinimap()
+        -- The game lays its frames out again a moment after login.
+        C_Timer.After(3, PlaceMinimap)
+        C_Timer.After(8, PlaceMinimap) -- OneForAll's collector button may be made later than that
+    end)
+    if not okMap then print(ns.PREFIX .. "the minimap could not be moved: " .. tostring(errMap)) end
 end
 
 -- The tabs' windows are children of the drawers, so the drawers stay until the next reload.
@@ -717,6 +801,17 @@ ns:RegisterCommand("drawers", function(rest)
             Drawers:SetPinned(arg1, not Drawers:IsPinned(arg1))
             print(ns.PREFIX .. (Drawers:IsPinned(arg1) and ("%s is pinned."):format(arg1) or ("%s is unpinned."):format(arg1)))
         end
+    elseif word == "minimap" and (arg1 == "on" or arg1 == "off") then
+        Drawers.db.minimap = arg1 == "on"
+        if Drawers.db.minimap then
+            PlaceMinimap()
+            print(ns.PREFIX .. "the minimap follows the top right drawer.")
+        else
+            print(ns.PREFIX .. "the minimap goes back to where the game puts it after /reload.")
+        end
+    elseif word == "minimap" then
+        print(ns.PREFIX .. "the minimap follows the top right drawer: " .. (Drawers.db.minimap and "on" or "off"))
+        print("  /ggg drawers minimap on|off")
     elseif word == "move" and arg1 ~= "" then
         local first, second = (rest or ""):lower():match("^%s*%S+%s+%S+%s+(%S+)%s*(%S*)")
         local target = Quadrant(first or "", second or "")
@@ -741,5 +836,6 @@ ns:RegisterCommand("drawers", function(rest)
         print("  /ggg drawers open <tab>   open or close a tab")
         print("  /ggg drawers move <tab> <quadrant>   such as top left")
         print("  /ggg drawers pin <tab>   pin a tab open, or unpin it (the P beside a tab button does the same)")
+        print("  /ggg drawers minimap on|off   the minimap slides in with the top right drawer")
     end
 end, "four drawers, one per quadrant, with tabs (/ggg drawers help)")
